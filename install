@@ -7,107 +7,173 @@
 
 ## termux-style installer script
 
-## ANSI Colors (FG & BG)
-RED="$(printf '\033[31m')"  GREEN="$(printf '\033[32m')"  ORANGE="$(printf '\033[33m')"  BLUE="$(printf '\033[34m')"
-MAGENTA="$(printf '\033[35m')"  CYAN="$(printf '\033[36m')"  WHITE="$(printf '\033[37m')" BLACK="$(printf '\033[30m')"
-REDBG="$(printf '\033[41m')"  GREENBG="$(printf '\033[42m')"  ORANGEBG="$(printf '\033[43m')"  BLUEBG="$(printf '\033[44m')"
-MAGENTABG="$(printf '\033[45m')"  CYANBG="$(printf '\033[46m')"  WHITEBG="$(printf '\033[47m')" BLACKBG="$(printf '\033[40m')"
-DEFAULT_FG="$(printf '\033[39m')"  DEFAULT_BG="$(printf '\033[49m')"
+## ANSI Colors (zero-fork ANSI-C literals)
+IS_TTY_OUT=0
+IS_TTY_IN=0
+[[ -t 1 ]] && IS_TTY_OUT=1
+[[ -t 0 ]] && IS_TTY_IN=1
 
-## Directories
-PREFIX='/data/data/com.termux/files/usr'
-TERMUX_DIR="$HOME/.termux"
-DIR="$(pwd)"
+if (( IS_TTY_OUT )) && [[ -z "${NO_COLOR:-}" ]]; then
+    RED=$'\033[31m'     GREEN=$'\033[32m'   ORANGE=$'\033[33m'  BLUE=$'\033[34m'
+    MAGENTA=$'\033[35m' CYAN=$'\033[36m'    RESET=$'\033[0m'
+    CLEAR_SCREEN=$'\033[H\033[2J'
+else
+    RED='' GREEN='' ORANGE='' BLUE='' MAGENTA='' CYAN='' RESET='' CLEAR_SCREEN=''
+fi
+
+## Directories (respect $PREFIX and work from any working directory)
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_DIR="${TERMUX_DIR:-$HOME/.termux}"
+SHARE_DIR="$PREFIX/share/termux-style"
+BIN_LINK="$PREFIX/bin/termux-style"
+DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+AUTO_YES=0
+for arg in "$@"; do
+    case "$arg" in
+        -y|--yes) AUTO_YES=1 ;;
+        -h|--help)
+            printf 'Usage: %s [-y|--yes]\n' "$0"
+            printf '  -y, --yes   Reinstall automatically without prompting\n'
+            exit 0
+            ;;
+        *)
+            printf 'Unknown option: %s\n' "$arg" >&2
+            exit 1
+            ;;
+    esac
+done
 
 ## Banner
 banner () {
-    clear
-    echo "
+    printf '%s\n' "${CLEAR_SCREEN}
     ${BLUE}┌──────────────────────────────────────────────────┐
     ${BLUE}│${RED}░▀█▀░█▀▀░█▀▄░█▄█░█░█░█░█${ORANGE}░░░░░${GREEN}█▀▀░▀█▀░█░█░█░░░█▀▀░░${BLUE}│
     ${BLUE}│${RED}░░█░░█▀▀░█▀▄░█░█░█░█░▄▀▄${ORANGE}░▄▄▄${RED}░${GREEN}▀▀█░░█░░░█░░█░░░█▀▀░░${BLUE}│
     ${BLUE}│${RED}░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀${ORANGE}░░░░░${GREEN}▀▀▀░░▀░░░▀░░▀▀▀░▀▀▀░░${BLUE}│
     ${BLUE}└──────────────────────────────────────────────────┘
-    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x"
+    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x${RESET}"
+}
+
+## Reset terminal colors
+reset_color () {
+    (( IS_TTY_OUT )) && printf '%s' "$RESET"
 }
 
 ## Script Termination
 exit_on_signal_SIGINT () {
-    { printf "\n\n%s\n" "    ${BLUE}[${RED}*${BLUE}] ${RED}Script interrupted." 2>&1; echo; reset_color; }
-    exit 0
+    reset_color
+    printf '\n\n    %s[%s*%s] %sScript interrupted.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+    exit 130
 }
 
 exit_on_signal_SIGTERM () {
-    { printf "\n\n%s\n" "    ${BLUE}[${RED}*${BLUE}] ${RED}Script terminated." 2>&1; echo; reset_color; }
-    exit 0
+    reset_color
+    printf '\n\n    %s[%s*%s] %sScript terminated.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+    exit 143
 }
 
+trap reset_color EXIT
 trap exit_on_signal_SIGINT SIGINT
 trap exit_on_signal_SIGTERM SIGTERM
 
-## Reset terminal colors
-reset_color() {
-	tput sgr0   # reset attributes
-	tput op     # reset color
-    return
-}
+## Prerequisite (only curl or wget is needed for URL imports; no ncurses/tput required)
+prerequisite () {
+    printf '\n    %s[%s*%s] %sChecking dependencies...%s\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$CYAN"
+    if command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; then
+        printf '    %s[%s*%s] %sDependencies are already installed!%s\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$RESET"
+        return 0
+    fi
 
-## Prerequisite
-prerequisite() {
-	{ echo; echo "    ${BLUE}[${RED}*${BLUE}] ${ORANGE}Installing Dependencies..."${CYAN}; echo; }
-	if [[ (-f $PREFIX/bin/wget) && (-f $PREFIX/bin/tput) ]]; then
-		{ echo "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Dependencies are already Installed!"; }
-	else
-		{ pkg update -y; pkg install -y wget ncurses-utils; }
-		(type -p wget tput &> /dev/null) && { echo; echo "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Dependencies are succesfully installed!"; } || { echo; echo "    ${BLUE}[${RED}!${BLUE}] ${RED}Error Occured, failed to install dependencies."; echo; reset_color; exit 1; }
-	fi
+    if command -v pkg >/dev/null 2>&1; then
+        printf '\n    %s[%s*%s] %sInstalling curl (for URL imports)...%s\n\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$CYAN"
+        pkg update -y && pkg install -y curl
+        if command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; then
+            printf '\n    %s[%s*%s] %sDependencies were successfully installed!%s\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$RESET"
+            return 0
+        fi
+    fi
+
+    printf '\n    %s[%s!%s] %sWarning: neither curl nor wget is available (URL import will be unavailable).%s\n' "$BLUE" "$ORANGE" "$BLUE" "$ORANGE" "$RESET"
+    return 0
 }
 
 ## Install termux-style
 install_tstyle () {
-	echo "    ${BLUE}[${RED}*${BLUE}] ${ORANGE}Installing termux-style..."
-	# Delete old files
-	if [[ (-L $PREFIX/bin/termux-style) && (-d $PREFIX/share/termux-style) ]]; then
-		echo "    ${BLUE}[${RED}*${BLUE}] ${RED}Deleting files from previous installation..."${BLUE}
-		{ rm -r $PREFIX/bin/termux-style $PREFIX/share/termux-style; echo; }
-	fi
-	# termux config dir
-	if [[ ! -d $TERMUX_DIR ]]; then
-		mkdir $TERMUX_DIR
-	else
-		cp -r $TERMUX_DIR{,.backup}
-	fi
-	# Coping files
-	{ echo "    ${BLUE}[${RED}*${BLUE}] ${ORANGE}Coping files in ${GREEN}$PREFIX/share ${ORANGE}directory..."${BLUE}; }
-	{ mkdir $PREFIX/share/termux-style; cp -r $DIR/colors $PREFIX/share/termux-style; cp -r $DIR/fonts $PREFIX/share/termux-style; cp -r $DIR/tstyle $PREFIX/share/termux-style; }
-	{ chmod +x $PREFIX/share/termux-style/tstyle; ln -s $PREFIX/share/termux-style/tstyle $PREFIX/bin/termux-style; }
+    if [[ ! -d "$DIR/colors" || ! -d "$DIR/fonts" || ! -f "$DIR/tstyle" ]]; then
+        printf '    %s[%s!%s] %sError: missing source files in %s.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$DIR" "$RESET" >&2
+        exit 1
+    fi
 
-	# Verify files 
-	if [[ (-L $PREFIX/bin/termux-style) && (-d $PREFIX/share/termux-style) ]]; then
-		{ echo; echo "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Successfully Installed."; }
-		{ echo "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Now You Can Run This Program By Just typing ${MAGENTA}termux-style${GREEN}."; echo; }
-		{ reset_color; exit 0; }
-	else
-		{ echo "    ${BLUE}[${RED}!${BLUE}] ${RED}Error Occured."; echo; reset_color; exit 1; }
-	fi
+    printf '    %s[%s*%s] %sInstalling termux-style...%s\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$RESET"
+
+    # Remove previous installation (including partial installs)
+    if [[ -L "$BIN_LINK" || -e "$BIN_LINK" || -d "$SHARE_DIR" ]]; then
+        printf '    %s[%s*%s] %sRemoving files from previous installation...%s\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET"
+        rm -rf -- "$BIN_LINK" "$SHARE_DIR"
+    fi
+
+    # Termux config directory (avoid nested backups on reinstall)
+    if [[ ! -d "$TERMUX_DIR" ]]; then
+        mkdir -p -- "$TERMUX_DIR"
+    elif [[ ! -e "${TERMUX_DIR}.backup" ]]; then
+        cp -r -- "$TERMUX_DIR" "${TERMUX_DIR}.backup"
+        printf '    %s[%s*%s] %sBacked up %s to %s.backup.%s\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$TERMUX_DIR" "$TERMUX_DIR" "$RESET"
+    fi
+
+    # Copy all files in a single command
+    printf '    %s[%s*%s] %sCopying files into %s%s%s...%s\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$GREEN" "$SHARE_DIR" "$ORANGE" "$RESET"
+    mkdir -p -- "$PREFIX/bin" "$SHARE_DIR"
+    cp -r -- "$DIR/colors" "$DIR/fonts" "$DIR/tstyle" "$SHARE_DIR/"
+    chmod +x -- "$SHARE_DIR/tstyle"
+
+    # Fix shebang automatically if installed into a non-default Termux prefix
+    if [[ "$PREFIX" != "/data/data/com.termux/files/usr" ]] && command -v termux-fix-shebang >/dev/null 2>&1; then
+        termux-fix-shebang "$SHARE_DIR/tstyle" >/dev/null 2>&1 || true
+    fi
+
+    ln -sfn -- "$SHARE_DIR/tstyle" "$BIN_LINK"
+
+    # Verify installation
+    if [[ -L "$BIN_LINK" && -x "$SHARE_DIR/tstyle" && -d "$SHARE_DIR/colors" && -d "$SHARE_DIR/fonts" ]]; then
+        printf '\n    %s[%s*%s] %sSuccessfully installed.%s\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$RESET"
+        printf '    %s[%s*%s] %sRun %stermux-style%s (or %stermux-style --help%s) to get started.%s\n\n' \
+            "$BLUE" "$RED" "$BLUE" "$GREEN" "$MAGENTA" "$GREEN" "$MAGENTA" "$GREEN" "$RESET"
+        exit 0
+    else
+        printf '\n    %s[%s!%s] %sError occurred during installation.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+        exit 1
+    fi
 }
 
 ## Main
 main () {
-	banner
-	prerequisite
-	# Check for previous installation
-	if [[ (-L $PREFIX/bin/termux-style) && (-d $PREFIX/share/termux-style) ]]; then
-		{ echo; echo "    ${BLUE}[${RED}!${BLUE}] ${MAGENTA}termux-style ${GREEN}is already installed."; }
-		{ read -p "    ${BLUE}[${RED}?${BLUE}] ${ORANGE}Do you wanna re-install it? (y/n): ${GREEN}"; echo; }
-		if [[ "$REPLY" =~ ^[y/Y]$ ]]; then
-			install_tstyle
-		else
-			{ reset_color; exit; }
-		fi
-	else
-		{ echo; install_tstyle; }
-	fi
+    banner
+    prerequisite
+
+    if [[ -L "$BIN_LINK" || -e "$BIN_LINK" || -d "$SHARE_DIR" ]]; then
+        if (( AUTO_YES )); then
+            printf '\n'
+            install_tstyle
+        fi
+        printf '\n    %s[%s!%s] %stermux-style %sis already installed.%s\n' "$BLUE" "$RED" "$BLUE" "$MAGENTA" "$GREEN" "$RESET"
+        local reply=""
+        if (( IS_TTY_IN )); then
+            printf '    %s[%s?%s] %sDo you want to re-install it? (y/n): %s' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$GREEN"
+            IFS= read -r -n 1 reply || exit 0
+            printf '\n\n'
+        else
+            IFS= read -r reply || exit 0
+            reply="${reply%$'\r'}"
+        fi
+        case "${reply,,}" in
+            y|yes) install_tstyle ;;
+            *)     exit 0 ;;
+        esac
+    else
+        printf '\n'
+        install_tstyle
+    fi
 }
 
 main

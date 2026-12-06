@@ -72,25 +72,40 @@ $ termux-style
 
 ### Features
 
-+ 90 popular color-schemes.
++ 91 popular color-schemes.
 + 20 powerline patched fonts.
-+ Randomly change color-schemes.
-+ Import color-schemes from *local file* or *file URL*.
++ Instant, flicker-free adaptive multi-column browsing with live 16-color palette bar.
++ Interactive quick filtering, next/previous cycling (`n`/`p`), random switching (`r`), and back navigation (`b`/`0`) without exiting.
++ Instant live OSC color preview on Termux and direct CLI options for scripting.
++ Import color-schemes from *local file* (with tab completion) or *file URL* (`curl`/`wget`) with format validation.
 + Set colors and fonts in place.
+
+### CLI Shortcuts
+
+```bash
+termux-style -c dracula -f FiraCode   # Apply color scheme & font in a single reload
+termux-style --random                 # Apply a random color scheme
+termux-style --import <path|url>      # Import from local file or http(s) URL
+termux-style --list [colors|fonts]    # List available schemes and/or fonts
+termux-style --status                 # Show currently active color scheme & font
+termux-style --help                   # Show all options
+```
 
 ### Use Import
 ```bash
-    [Select Option]: 4
+    [Select Option]: I
 
-    [1] Local File (Enter path to file)
-    [2] Internet File (Enter File URL)
+    [L] Local File    (Enter path to .properties file)
+    [I] Internet File (Enter http/https URL)
+    [B] Back          (Return to main menu)
+    [Q] Quit
 
-    [Select Option]: 2
+    [Select Option]: I
 
-    [Enter Color-scheme URL]: https://raw.githubusercontent.com/adi1090x/termux-style/master/colors/gruvbox-dark.properties
+    [Color-scheme URL (Enter to cancel)]: https://raw.githubusercontent.com/adi1090x/termux-style/master/colors/gruvbox-dark.properties
 
-    [*] Reloading Settings...
-    [*] Applied Successfully.
+    [*] Downloading...
+    [*] Applied imported color: gruvbox-dark
 ```
 
 + To import *local file*, enter the full path (e.g. - `/data/data/com.termux/files/home/spiderman.properties`) of the color-scheme.
