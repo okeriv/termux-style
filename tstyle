@@ -7,88 +7,102 @@
 
 ## A fast, fluid script to change color-schemes & fonts of Termux terminal emulator.
 
+show_help () {
+    printf '%s\n' \
+        "Usage: termux-style [OPTIONS]" \
+        "" \
+        "Change Termux color schemes and fonts interactively or directly via CLI." \
+        "" \
+        "Options:" \
+        "  -c, --color <val>        Apply color scheme by number, name, substring, 'next', or 'prev'" \
+        "  -f, --font  <val>        Apply font by number, name, substring, 'next', or 'prev'" \
+        "  -r, --random             Apply a random color scheme" \
+        "  -i, --import <path|url>  Import a color scheme from a local file or http(s) URL" \
+        "  -l, --list [type]        List available assets: colors, fonts, or all (default)" \
+        "  -s, --status             Show currently active color scheme and font" \
+        "  -h, --help               Show this help message" \
+        "" \
+        "Examples:" \
+        "  termux-style -c dracula -f FiraCode" \
+        "  termux-style -c next" \
+        "  termux-style --random" \
+        "  termux-style --list colors | grep dark"
+}
+
+## Instant zero-parse fast path for -h / --help
+if [[ "${BASH_SOURCE[0]}" == "$0" && ( "${1:-}" == "-h" || "${1:-}" == "--help" ) ]]; then
+    show_help
+    exit 0
+fi
+
 set +m
 shopt -s checkwinsize
+shopt -s assoc_expand_once 2>/dev/null || true
 
-## Directories (respect Termux $PREFIX and fall back to script directory if run uninstalled)
+## Directories (respect Termux $PREFIX; fall back to script dir if run uninstalled)
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 TERMUX_DIR="${TERMUX_DIR:-$HOME/.termux}"
 SHARE_DIR="$PREFIX/share/termux-style"
 if [[ ! -d "$SHARE_DIR/colors" ]]; then
-    _script_src="${BASH_SOURCE[0]}"
-    [[ -L "$_script_src" ]] && command -v readlink >/dev/null 2>&1 && _script_src="$(readlink -f -- "$_script_src" 2>/dev/null || printf '%s' "$_script_src")"
-    _script_dir="$(cd -- "$(dirname -- "$_script_src")" && pwd)"
-    [[ -d "$_script_dir/colors" ]] && SHARE_DIR="$_script_dir"
-    unset _script_src _script_dir
+    _src="${BASH_SOURCE[0]}"
+    [[ -L "$_src" ]] && command -v readlink >/dev/null 2>&1 && _src="$(readlink -f -- "$_src" 2>/dev/null || printf '%s' "$_src")"
+    _dir="$(cd -- "$(dirname -- "$_src")" && pwd)"
+    [[ -d "$_dir/colors" ]] && SHARE_DIR="$_dir"
+    unset _src _dir
 fi
 COLORS_DIR="$SHARE_DIR/colors"
 FONTS_DIR="$SHARE_DIR/fonts"
 TMP_DIR="${TMPDIR:-$PREFIX/tmp}"
 
 ## ANSI Colors & Control Sequences (zero-fork ANSI-C literals)
-IS_TTY_OUT=0
-IS_TTY_IN=0
+IS_TTY_OUT=0; IS_TTY_IN=0
 [[ -t 1 ]] && IS_TTY_OUT=1
 [[ -t 0 ]] && IS_TTY_IN=1
 
 if (( IS_TTY_OUT )) && [[ -z "${NO_COLOR:-}" ]]; then
-    RED=$'\033[31m'       GREEN=$'\033[32m'     ORANGE=$'\033[33m'    BLUE=$'\033[34m'
-    MAGENTA=$'\033[35m'   CYAN=$'\033[36m'      WHITE=$'\033[37m'     BLACK=$'\033[30m'
-    GREENBG=$'\033[42m'   DEFAULT_BG=$'\033[49m'
-    BOLD=$'\033[1m'       DIM=$'\033[2m'        RESET=$'\033[0m'
-    CLEAR_SCREEN=$'\033[H\033[2J'
-    HIDE_CURSOR=$'\033[?25l'
-    SHOW_CURSOR=$'\033[?25h'
+    RED=$'\033[31m'     GREEN=$'\033[32m'   ORANGE=$'\033[33m'  BLUE=$'\033[34m'
+    MAGENTA=$'\033[35m' CYAN=$'\033[36m'    WHITE=$'\033[37m'   BLACK=$'\033[30m'
+    GREENBG=$'\033[42m' DEFAULT_BG=$'\033[49m'
+    BOLD=$'\033[1m'     DIM=$'\033[2m'      RESET=$'\033[0m'
+    HOME_CUR=$'\033[H'  CLEAR_SCR=$'\033[H\033[2J'
+    CEOL=$'\033[K'      CBELOW=$'\033[J'
+    HIDE_CUR=$'\033[?25l' SHOW_CUR=$'\033[?25h'
     PALETTE_BAR="      "$'\033[40m   \033[41m   \033[42m   \033[43m   \033[44m   \033[45m   \033[46m   \033[47m   \033[100m   \033[101m   \033[102m   \033[103m   \033[104m   \033[105m   \033[106m   \033[107m   \033[0m'
 else
     RED='' GREEN='' ORANGE='' BLUE='' MAGENTA='' CYAN='' WHITE='' BLACK=''
     GREENBG='' DEFAULT_BG='' BOLD='' DIM='' RESET=''
-    CLEAR_SCREEN='' HIDE_CURSOR='' SHOW_CURSOR='' PALETTE_BAR=''
+    HOME_CUR='' CLEAR_SCR='' CEOL='' CBELOW='' HIDE_CUR='' SHOW_CUR='' PALETTE_BAR=''
 fi
 
-## Pre-built Banner (computed once, reused on every redraw)
-BANNER_TEXT="
-    ${BLUE}┌──────────────────────────────────────────────────┐
-    ${BLUE}│${RED}░▀█▀░█▀▀░█▀▄░█▄█░█░█░█░█${ORANGE}░░░░░${GREEN}█▀▀░▀█▀░█░█░█░░░█▀▀░░${BLUE}│
-    ${BLUE}│${RED}░░█░░█▀▀░█▀▄░█░█░█░█░▄▀▄${ORANGE}░▄▄▄${RED}░${GREEN}▀▀█░░█░░░█░░█░░░█▀▀░░${BLUE}│
-    ${BLUE}│${RED}░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀${ORANGE}░░░░░${GREEN}▀▀▀░░▀░░░▀░░▀▀▀░▀▀▀░░${BLUE}│
-    ${BLUE}└──────────────────────────────────────────────────┘
-    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x${RESET}"
-if [[ -n "$PALETTE_BAR" ]]; then
-    BANNER_TEXT+=$'\n'"${PALETTE_BAR}"
-fi
+## Lazy Asset Caches & Runtime State
+colors_loaded=0; fonts_loaded=0
+colors_map_loaded=0; fonts_map_loaded=0
+colors_low_loaded=0; fonts_low_loaded=0
+color_schemes=(); color_names=(); color_names_low=()
+fonts_list=();    font_names=();  font_names_low=()
+declare -A color_map=() font_map=()
+total_colors=0; total_fonts=0
+color_data_cache=(); color_data_cached=()
+osc_cache=(); osc_cached=(); osc_ext=(); _OSC_EXT_DIRTY=0
 
-## Runtime State
-color_schemes=()
-color_names=()
-fonts_list=()
-font_names=()
-total_colors=0
-total_fonts=0
-active_color=""
-active_font=""
-TERM_COLS=0
-_ACTIVE_TMP=""
-_RELOAD_CMD=""
-_RELOAD_PID=""
-_RELOAD_PENDING=0
-READ_RESULT=""
-MATCH_INDEX=-1
-MATCH_LIST=()
-RANDOM_INDEX=-1
+## Undo history (in-memory, capped at 50)
+color_history=(); color_hist_data=(); font_history=()
+MAX_HISTORY=50
 
-## Maximum accepted size for imported color-scheme files (1 MiB)
+active_color=""; active_font=""
+TERM_COLS=0; TERM_LINES=0
+_ACTIVE_TMP=""; _RELOAD_CMD=""; _RELOAD_PID=""; _RELOAD_PENDING=0
+READ_RESULT=""; TRIM_RESULT=""; LABEL_RESULT=""; STATUS_RESULT=""; IMPORT_ERR=""; RL_PROMPT=""
+MATCH_INDEX=-1; MATCH_LIST=(); RANDOM_INDEX=-1
+MAIN_STATUS=""
 MAX_IMPORT_BYTES=1048576
+SPACES="                                                                "
 
-## Terminal Reset & Cleanup
-reset_color () {
-    (( IS_TTY_OUT )) && printf '%s%s' "$SHOW_CURSOR" "$RESET"
-}
+## Cleanup & Signals
+reset_color () { (( IS_TTY_OUT )) && printf '%s%s' "$SHOW_CUR" "$RESET"; }
 
 cleanup_temp () {
-    if [[ -n "$_ACTIVE_TMP" && -e "$_ACTIVE_TMP" ]]; then
-        rm -f -- "$_ACTIVE_TMP"
-    fi
+    [[ -n "$_ACTIVE_TMP" && -e "$_ACTIVE_TMP" ]] && rm -f -- "$_ACTIVE_TMP"
     _ACTIVE_TMP=""
 }
 
@@ -103,163 +117,92 @@ flush_pending_reload () {
     fi
 }
 
-on_exit () {
-    cleanup_temp
-    flush_pending_reload
-    reset_color
-}
+on_exit () { cleanup_temp; flush_pending_reload; reset_color; }
 
-exit_on_signal_SIGINT () {
-    _RELOAD_PENDING=0
-    _RELOAD_PID=""
-    cleanup_temp
-    reset_color
-    printf '\n\n    %s[%s*%s] %sScript interrupted.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
-    exit 130
-}
-
-exit_on_signal_SIGTERM () {
-    _RELOAD_PENDING=0
-    _RELOAD_PID=""
-    cleanup_temp
-    reset_color
-    printf '\n\n    %s[%s*%s] %sScript terminated.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
-    exit 143
+exit_on_sig () {
+    local code="$1" label="$2"
+    _RELOAD_PENDING=0; _RELOAD_PID=""
+    cleanup_temp; reset_color
+    printf '\n\n    %s[%s*%s] %sScript %s.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$label" "$RESET" >&2
+    exit "$code"
 }
 
 trap on_exit EXIT
-trap exit_on_signal_SIGINT SIGINT
-trap exit_on_signal_SIGTERM SIGTERM
-trap 'TERM_COLS=0' WINCH
+trap 'exit_on_sig 130 interrupted' SIGINT
+trap 'exit_on_sig 143 terminated' SIGTERM
+trap 'TERM_COLS=0; TERM_LINES=0' WINCH
 
-## Helpers
-trim_ws () {
-    local s="${1%$'\r'}"
-    s="${s#"${s%%[![:space:]]*}"}"
-    s="${s%"${s##*[![:space:]]}"}"
-    TRIM_RESULT="$s"
-}
-
-get_term_cols () {
-    if (( COLUMNS > 0 )); then
-        TERM_COLS="$COLUMNS"
-        return
-    fi
-    if (( TERM_COLS > 0 )); then
-        return
-    fi
-    if (( IS_TTY_IN )); then
-        local _rows _cols
-        if IFS=' ' read -r _rows _cols < <(stty size 2>/dev/null); then
-            if [[ "$_cols" =~ ^[0-9]+$ ]] && (( _cols > 0 )); then
-                TERM_COLS="$_cols"
-                return
-            fi
-        fi
-    fi
-    TERM_COLS=80
-}
-
-## Wrap ANSI escapes in readline non-printing markers when using `read -e`
-rl_wrap () {
-    local raw="$1"
-    if (( IS_TTY_OUT )) && [[ -n "$RESET" ]]; then
-        local esc=$'\033'
-        local out=""
-        local rest="$raw"
-        local prefix tail seq
-        while [[ "$rest" == *"$esc["* ]]; do
-            prefix="${rest%%"$esc["*}"
-            tail="${rest#*"$esc["}"
-            if [[ "$tail" =~ ^([0-9;?]*[a-zA-Z])(.*)$ ]]; then
-                seq="${BASH_REMATCH[1]}"
-                rest="${BASH_REMATCH[2]}"
-                out+="${prefix}"$'\001'"${esc}[${seq}"$'\002'
-            else
-                out+="${prefix}${esc}["
-                rest="$tail"
-            fi
-        done
-        RL_PROMPT="${out}${rest}"
-    else
-        RL_PROMPT="$raw"
-    fi
-}
-
-## Single-key read on interactive TTY (drains arrow/escape sequences), line read when piped
-read_key () {
-    local prompt="$1"
-    local key=""
-    if (( IS_TTY_IN )); then
-        printf '%s' "$prompt"
-        IFS= read -r -n 1 key || return 1
-        if [[ "$key" == $'\033' ]]; then
-            local _seq=""
-            IFS= read -r -n 4 -t 0.05 _seq || true
-            key=""
-        fi
-        [[ -n "$key" ]] && printf '\n'
-    else
-        IFS= read -r key || return 1
-        trim_ws "$key"
-        key="$TRIM_RESULT"
-    fi
-    READ_RESULT="$key"
-    return 0
-}
-
-## Full-line read with readline editing (and optional file-path completion via -e)
-read_line () {
-    local prompt="$1"
-    local line=""
-    if (( IS_TTY_IN )); then
-        rl_wrap "$prompt"
-        IFS= read -r -e -p "$RL_PROMPT" line || return 1
-    else
-        IFS= read -r line || return 1
-    fi
-    trim_ws "$line"
-    READ_RESULT="$TRIM_RESULT"
-    return 0
-}
-
-## Asset & State Loading (pure Bash, zero subprocesses)
-load_assets () {
-    local f base had_nullglob=0
-    color_schemes=()
-    color_names=()
-    fonts_list=()
-    font_names=()
-
-    shopt -q nullglob && had_nullglob=1
+## Lazy Asset Loading (pure Bash, zero subprocesses; maps/lowercase built only on demand)
+_load_dir_assets () {
+    local dir="$1"
+    local -n _nr_files="$2" _nr_names="$3"
+    local f base had_ng=0
+    _nr_files=(); _nr_names=()
+    shopt -q nullglob && had_ng=1
     shopt -s nullglob
-
-    if [[ -d "$COLORS_DIR" ]]; then
-        for f in "$COLORS_DIR"/*; do
+    if [[ -d "$dir" ]]; then
+        for f in "$dir"/*; do
             [[ -f "$f" ]] || continue
             base="${f##*/}"
-            color_schemes+=("$base")
-            color_names+=("${base%.*}")
+            _nr_files+=("$base")
+            _nr_names+=("${base%.*}")
         done
     fi
+    (( had_ng )) || shopt -u nullglob
+}
 
-    if [[ -d "$FONTS_DIR" ]]; then
-        for f in "$FONTS_DIR"/*; do
-            [[ -f "$f" ]] || continue
-            base="${f##*/}"
-            fonts_list+=("$base")
-            font_names+=("${base%.*}")
-        done
-    fi
-
-    (( had_nullglob )) || shopt -u nullglob
+ensure_colors_loaded () {
+    (( colors_loaded )) && return
+    _load_dir_assets "$COLORS_DIR" color_schemes color_names
     total_colors=${#color_schemes[@]}
+    colors_loaded=1
+}
+
+ensure_fonts_loaded () {
+    (( fonts_loaded )) && return
+    _load_dir_assets "$FONTS_DIR" fonts_list font_names
     total_fonts=${#fonts_list[@]}
+    fonts_loaded=1
+}
+
+ensure_index_map () {
+    local kind="$1" LC_ALL=C i n
+    if [[ "$kind" == "colors" ]]; then
+        (( colors_map_loaded )) && return
+        ensure_colors_loaded
+        for (( i = 0; i < total_colors; i++ )); do
+            n="${color_names[i],,}"
+            color_map["$n"]=$i
+            color_map["${color_schemes[i],,}"]=$i
+        done
+        colors_map_loaded=1
+    else
+        (( fonts_map_loaded )) && return
+        ensure_fonts_loaded
+        for (( i = 0; i < total_fonts; i++ )); do
+            n="${font_names[i],,}"
+            font_map["$n"]=$i
+            font_map["${fonts_list[i],,}"]=$i
+        done
+        fonts_map_loaded=1
+    fi
+}
+
+ensure_names_low () {
+    local kind="$1" LC_ALL=C n
+    if [[ "$kind" == "colors" ]]; then
+        (( colors_low_loaded )) && return
+        for n in "${color_names[@]}"; do color_names_low+=("${n,,}"); done
+        colors_low_loaded=1
+    else
+        (( fonts_low_loaded )) && return
+        for n in "${font_names[@]}"; do font_names_low+=("${n,,}"); done
+        fonts_low_loaded=1
+    fi
 }
 
 load_current_state () {
-    active_color=""
-    active_font=""
+    active_color=""; active_font=""
     if [[ -r "$TERMUX_DIR/.current_color" ]]; then
         IFS= read -r active_color < "$TERMUX_DIR/.current_color" || true
         active_color="${active_color%$'\r'}"
@@ -270,11 +213,28 @@ load_current_state () {
     fi
 }
 
-ensure_termux_dir () {
-    [[ -d "$TERMUX_DIR" ]] || mkdir -p -- "$TERMUX_DIR"
+ensure_termux_dir () { [[ -d "$TERMUX_DIR" ]] || mkdir -p -- "$TERMUX_DIR"; }
+
+## Pure-Bash zero-fork byte-exact text copy (with optional in-memory cache)
+copy_text_file () {
+    local src="$1" dst="$2" cidx="${3:--1}" data=""
+    if (( cidx >= 0 )) && [[ -n "${color_data_cached[cidx]:-}" ]]; then
+        data="${color_data_cache[cidx]}"
+    else
+        [[ -r "$src" ]] || return 1
+        IFS= read -r -d '' data < "$src" || [[ -n "$data" ]] || return 1
+        if (( cidx >= 0 )); then
+            color_data_cache[cidx]="$data"
+            color_data_cached[cidx]=1
+        fi
+    fi
+    if [[ -L "$dst" || ( -e "$dst" && ! -w "$dst" ) ]]; then
+        rm -f -- "$dst" || return 1
+    fi
+    printf '%s' "$data" > "$dst"
 }
 
-## Reload Termux Settings
+## Termux Reload (cached backend lookup + async coalescing for rapid switches)
 detect_reload_cmd () {
     if command -v termux-reload-settings >/dev/null 2>&1; then
         _RELOAD_CMD="termux-reload-settings"
@@ -290,18 +250,10 @@ detect_reload_cmd () {
 run_reload_sync () {
     [[ -n "$_RELOAD_CMD" ]] || detect_reload_cmd
     case "$_RELOAD_CMD" in
-        termux-reload-settings)
-            termux-reload-settings >/dev/null 2>&1
-            ;;
-        termux-am)
-            termux-am broadcast --user 0 -a com.termux.app.reload_style com.termux >/dev/null 2>&1
-            ;;
-        am)
-            am broadcast --user 0 -a com.termux.app.reload_style com.termux >/dev/null 2>&1
-            ;;
-        *)
-            return 2
-            ;;
+        termux-reload-settings) termux-reload-settings >/dev/null 2>&1 ;;
+        termux-am) termux-am broadcast --user 0 -a com.termux.app.reload_style com.termux >/dev/null 2>&1 ;;
+        am)        am broadcast --user 0 -a com.termux.app.reload_style com.termux >/dev/null 2>&1 ;;
+        *)         return 2 ;;
     esac
 }
 
@@ -309,351 +261,675 @@ trigger_reload () {
     local async="${1:-0}"
     [[ -n "$_RELOAD_CMD" ]] || detect_reload_cmd
     [[ "$_RELOAD_CMD" == "none" ]] && return 2
-
     if (( async )); then
         if [[ -n "$_RELOAD_PID" ]] && kill -0 "$_RELOAD_PID" 2>/dev/null; then
             _RELOAD_PENDING=1
             return 0
         fi
-        _RELOAD_PID=""
-        _RELOAD_PENDING=0
+        _RELOAD_PID=""; _RELOAD_PENDING=0
         run_reload_sync &
         _RELOAD_PID=$!
         return 0
     fi
-
     if [[ -n "$_RELOAD_PID" ]]; then
         wait "$_RELOAD_PID" 2>/dev/null || true
-        _RELOAD_PID=""
-        _RELOAD_PENDING=0
+        _RELOAD_PID=""; _RELOAD_PENDING=0
     fi
     run_reload_sync
 }
 
-## Emit instant OSC 4/10/11/12 palette update in a direct Termux TTY (zero-latency preview)
-apply_live_osc_colors () {
-    local file="$1"
-    (( IS_TTY_OUT )) && [[ -n "${TERMUX_VERSION:-}" && -z "${TMUX:-}" && "${TERM:-}" != screen* ]] || return 1
-    [[ -r "$file" ]] || return 1
-
-    local line key val idx osc_buf=""
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        line="${line%$'\r'}"
-        line="${line#"${line%%[![:space:]]*}"}"
-        [[ -z "$line" || "$line" == \#* || "$line" == \!* ]] && continue
-        case "$line" in
-            *=*) key="${line%%=*}"; val="${line#*=}" ;;
-            *:*) key="${line%%:*}"; val="${line#*:}" ;;
-            *)   continue ;;
-        esac
-        key="${key%"${key##*[![:space:]]}"}"
-        val="${val#"${val%%[![:space:]]*}"}"
-        val="${val%"${val##*[![:space:]]}"}"
-        [[ "$val" =~ ^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$ ]] || continue
-
-        case "$key" in
-            foreground) osc_buf+=$'\033]10;'"${val}"$'\007' ;;
-            background) osc_buf+=$'\033]11;'"${val}"$'\007' ;;
-            cursor)     osc_buf+=$'\033]12;'"${val}"$'\007' ;;
-            color*)
-                idx="${key#color}"
-                if [[ "$idx" =~ ^[0-9]+$ ]] && (( 10#$idx >= 0 && 10#$idx <= 255 )); then
-                    osc_buf+=$'\033]4;'"$(( 10#$idx ));${val}"$'\007'
-                fi
-                ;;
-        esac
-    done < "$file"
-
-    if [[ -n "$osc_buf" ]]; then
-        printf '%s' "$osc_buf"
-        return 0
+finalize_reload () {
+    local do_reload="$1" interactive="$2" osc_ok="$3" rrc=0
+    (( do_reload )) || return 0
+    if (( interactive && osc_ok )); then
+        trigger_reload 1 || rrc=$?
+    else
+        trigger_reload 0 || rrc=$?
     fi
-    return 1
+    (( rrc == 1 )) && return 3
+    return "$rrc"
 }
 
-## Apply Color Scheme / Font Helpers
-set_color_by_index () {
-    local idx="$1"
-    local do_reload="${2:-1}"
-    local interactive="${3:-0}"
-    local scheme="${color_schemes[idx]}"
-    local src="$COLORS_DIR/$scheme"
+## Instant OSC 4/10/11/12 palette update (LC_ALL=C case globs, zero regex, cached per scheme)
+apply_live_osc_colors () {
+    local file="$1" cidx="${2:--1}"
+    (( IS_TTY_OUT )) && [[ -n "${TERMUX_VERSION:-}" && -z "${TMUX:-}" && "${TERM:-}" != screen* ]] || return 1
 
-    ensure_termux_dir || return 1
-    cp -f -- "$src" "$TERMUX_DIR/colors.properties" || return 1
-    printf '%s\n' "$scheme" > "$TERMUX_DIR/.current_color" || return 1
-    active_color="$scheme"
-
-    local osc_ok=0
-    if apply_live_osc_colors "$src"; then
-        osc_ok=1
-    fi
-
-    if (( do_reload )); then
-        local rrc=0
-        if (( interactive && osc_ok )); then
-            trigger_reload 1 || rrc=$?
-        else
-            trigger_reload 0 || rrc=$?
+    local osc_buf="" has_ext=0
+    if (( cidx >= 0 )) && [[ -n "${osc_cached[cidx]:-}" ]]; then
+        osc_buf="${osc_cache[cidx]}"
+        has_ext="${osc_ext[cidx]:-0}"
+    else
+        [[ -r "$file" ]] || return 1
+        local LC_ALL=C
+        local line key val num
+        local -a lines
+        mapfile -t lines < "$file"
+        for line in "${lines[@]}"; do
+            line="${line%$'\r'}"
+            [[ "$line" == [[:space:]]* ]] && line="${line#"${line%%[![:space:]]*}"}"
+            case "$line" in
+                ""|\#*|\!*) continue ;;
+                *=*) key="${line%%=*}"; val="${line#*=}" ;;
+                *:*) key="${line%%:*}"; val="${line#*:}" ;;
+                *)   continue ;;
+            esac
+            [[ "$key" == *[[:space:]] ]] && key="${key%"${key##*[![:space:]]}"}"
+            [[ "$val" == [[:space:]]* ]] && val="${val#"${val%%[![:space:]]*}"}"
+            [[ "$val" == *[[:space:]] ]] && val="${val%"${val##*[![:space:]]}"}"
+            case "$val" in
+                '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|'#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+                *) continue ;;
+            esac
+            case "$key" in
+                foreground) osc_buf+=$'\033]10;'"${val}"$'\007' ;;
+                background) osc_buf+=$'\033]11;'"${val}"$'\007' ;;
+                cursor)     osc_buf+=$'\033]12;'"${val}"$'\007' ;;
+                color[0-9]|color1[0-5])
+                    osc_buf+=$'\033]4;'"${key#color};${val}"$'\007' ;;
+                color[1-9][0-9]|color1[0-9][0-9]|color2[0-4][0-9]|color25[0-5])
+                    has_ext=1
+                    osc_buf+=$'\033]4;'"${key#color};${val}"$'\007' ;;
+                color0[0-9]|color0[0-9][0-9])
+                    num=$(( 10#${key#color} ))
+                    if (( num <= 255 )); then
+                        (( num >= 16 )) && has_ext=1
+                        osc_buf+=$'\033]4;'"${num};${val}"$'\007'
+                    fi ;;
+            esac
+        done
+        if (( cidx >= 0 )); then
+            osc_cache[cidx]="$osc_buf"
+            osc_ext[cidx]="$has_ext"
+            osc_cached[cidx]=1
         fi
-        (( rrc == 1 )) && return 3
-        return "$rrc"
     fi
+
+    [[ -n "$osc_buf" ]] || return 1
+    if (( _OSC_EXT_DIRTY && ! has_ext )); then
+        printf '\033]104\007%s' "$osc_buf"
+    else
+        printf '%s' "$osc_buf"
+    fi
+    _OSC_EXT_DIRTY=$has_ext
     return 0
 }
 
-set_font_by_index () {
-    local idx="$1"
-    local do_reload="${2:-1}"
-    local font_file="${fonts_list[idx]}"
-    local src="$FONTS_DIR/$font_file"
-
+## Apply Color Scheme / Font
+set_color_file_direct () {
+    local scheme="$1" do_reload="${2:-1}" interactive="${3:-0}" cidx="${4:--1}" record="${5:-1}"
+    local src="$COLORS_DIR/$scheme"
     ensure_termux_dir || return 1
+    (( record && interactive )) && [[ -n "$active_color" && "$active_color" != "$scheme" ]] && push_color_history "$active_color"
+    copy_text_file "$src" "$TERMUX_DIR/colors.properties" "$cidx" || return 1
+    printf '%s\n' "$scheme" > "$TERMUX_DIR/.current_color" || return 1
+    active_color="$scheme"
+    local osc_ok=0
+    apply_live_osc_colors "$src" "$cidx" && osc_ok=1
+    finalize_reload "$do_reload" "$interactive" "$osc_ok"
+}
+
+set_color_by_index () {
+    local idx="$1" do_reload="${2:-1}" interactive="${3:-0}" record="${4:-1}"
+    set_color_file_direct "${color_schemes[idx]}" "$do_reload" "$interactive" "$idx" "$record"
+}
+
+set_font_file_direct () {
+    local font_file="$1" do_reload="${2:-1}" record="${3:-1}"
+    local src="$FONTS_DIR/$font_file"
+    ensure_termux_dir || return 1
+    (( record )) && [[ -n "$active_font" && "$active_font" != "$font_file" ]] && push_font_history "$active_font"
     cp -f -- "$src" "$TERMUX_DIR/font.ttf" || return 1
     printf '%s\n' "$font_file" > "$TERMUX_DIR/.current_font" || return 1
     active_font="$font_file"
+    finalize_reload "$do_reload" 0 0
+}
 
-    if (( do_reload )); then
-        local rrc=0
-        trigger_reload 0 || rrc=$?
-        (( rrc == 1 )) && return 3
-        return "$rrc"
-    fi
-    return 0
+set_font_by_index () {
+    local idx="$1" do_reload="${2:-1}" record="${3:-1}"
+    set_font_file_direct "${fonts_list[idx]}" "$do_reload" "$record"
 }
 
 pick_random_color_index () {
     (( total_colors > 0 )) || return 1
-    if (( total_colors == 1 )); then
-        RANDOM_INDEX=0
-        return 0
-    fi
+    if (( total_colors == 1 )); then RANDOM_INDEX=0; return 0; fi
     local cur_idx=-1 i
-    for (( i = 0; i < total_colors; i++ )); do
-        if [[ "${color_schemes[i]}" == "$active_color" ]]; then
-            cur_idx=$i
-            break
+    if [[ -n "$active_color" ]]; then
+        if (( colors_map_loaded )); then
+            cur_idx="${color_map["${active_color,,}"]:--1}"
+        else
+            for (( i = 0; i < total_colors; i++ )); do
+                [[ "${color_schemes[i]}" == "$active_color" ]] && { cur_idx=$i; break; }
+            done
         fi
-    done
-    local idx=$(( RANDOM % total_colors ))
-    if (( idx == cur_idx )); then
-        idx=$(( (idx + 1 + (RANDOM % (total_colors - 1))) % total_colors ))
     fi
+    local idx=$(( RANDOM % total_colors ))
+    (( idx == cur_idx )) && idx=$(( (idx + 1 + (RANDOM % (total_colors - 1))) % total_colors ))
     RANDOM_INDEX=$idx
-    return 0
 }
 
-## Validate an imported Termux colors.properties file
+## Validate imported Termux colors.properties (LC_ALL=C case globs, no per-line regex)
 validate_properties_file () {
-    local file="$1"
+    local file="$1" size=0
     [[ -f "$file" && -r "$file" && -s "$file" ]] || return 1
-
-    local size=0
     size=$(wc -c < "$file" 2>/dev/null) || return 1
     [[ "$size" =~ ^[0-9]+$ ]] && (( size > 0 && size <= MAX_IMPORT_BYTES )) || return 1
 
-    local line lower has_entry=0 count=0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        (( ++count > 1000 )) && break
+    local LC_ALL=C
+    local line key val lower has_entry=0
+    local -a lines
+    mapfile -n 1000 -t lines < "$file"
+    for line in "${lines[@]}"; do
         line="${line%$'\r'}"
-        line="${line#"${line%%[![:space:]]*}"}"
-        [[ -z "$line" || "$line" == \#* || "$line" == \!* ]] && continue
-        lower="${line,,}"
-        if [[ "$lower" == \<!doctype* || "$lower" == \<html* || "$lower" == \<?xml* ]]; then
-            return 1
-        fi
-        if [[ "$line" =~ ^(foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5]))[[:space:]]*[:=][[:space:]]*[^[:space:]]+ ]]; then
-            has_entry=1
-        fi
-    done < "$file"
-
+        [[ "$line" == [[:space:]]* ]] && line="${line#"${line%%[![:space:]]*}"}"
+        case "$line" in
+            ""|\#*|\!*) continue ;;
+            \<*)
+                lower="${line,,}"
+                case "$lower" in
+                    '<!doctype'*|'<html'*|'<?xml'*) return 1 ;;
+                esac
+                continue ;;
+            *=*) key="${line%%=*}"; val="${line#*=}" ;;
+            *:*) key="${line%%:*}"; val="${line#*:}" ;;
+            *)   continue ;;
+        esac
+        [[ "$key" == *[[:space:]] ]] && key="${key%"${key##*[![:space:]]}"}"
+        [[ "$val" == [[:space:]]* ]] && val="${val#"${val%%[![:space:]]*}"}"
+        [[ -n "$val" ]] || continue
+        case "$key" in
+            foreground|background|cursor|color[0-9]|color[1-9][0-9]|color1[0-9][0-9]|color2[0-4][0-9]|color25[0-5])
+                has_entry=1 ;;
+            color0[0-9]|color0[0-9][0-9])
+                (( 10#${key#color} <= 255 )) && has_entry=1 ;;
+        esac
+    done
     (( has_entry == 1 ))
 }
 
 sanitize_scheme_label () {
     local name="$1"
-    name="${name%%\?*}"
-    name="${name%%#*}"
-    name="${name##*/}"
+    name="${name%%\?*}"; name="${name%%#*}"; name="${name##*/}"
     name="${name//[$'\r\n\t']/}"
-    [[ -n "$name" ]] || name="imported.properties"
-    LABEL_RESULT="$name"
+    LABEL_RESULT="${name:-imported.properties}"
+}
+
+_commit_import () {
+    local src="$1" label="$2" do_reload="$3" interactive="$4"
+    ensure_termux_dir || { IMPORT_ERR="Failed to create $TERMUX_DIR."; return 1; }
+    (( interactive )) && [[ -n "$active_color" ]] && push_color_history "$active_color"
+    cp -f -- "$src" "$TERMUX_DIR/colors.properties" || { IMPORT_ERR="Failed to copy color-scheme."; return 1; }
+    printf '%s\n' "$label" > "$TERMUX_DIR/.current_color" || { IMPORT_ERR="Failed to save active color state."; return 1; }
+    active_color="$label"
+    local osc_ok=0
+    apply_live_osc_colors "$TERMUX_DIR/colors.properties" -1 && osc_ok=1
+    finalize_reload "$do_reload" "$interactive" "$osc_ok"
 }
 
 import_local_file () {
-    local raw_path="$1"
-    local do_reload="${2:-1}"
-    local interactive="${3:-0}"
-    local file_path="$raw_path"
+    local file_path="$1" do_reload="${2:-1}" interactive="${3:-0}"
     IMPORT_ERR=""
-
-    # Strip matching surrounding quotes (e.g. from pasted paths)
-    if [[ "$file_path" == \"*\" && ${#file_path} -ge 2 ]]; then
-        file_path="${file_path:1:${#file_path}-2}"
-    elif [[ "$file_path" == \'*\' && ${#file_path} -ge 2 ]]; then
+    if [[ "$file_path" == \"*\" && ${#file_path} -ge 2 ]] || [[ "$file_path" == \'*\' && ${#file_path} -ge 2 ]]; then
         file_path="${file_path:1:${#file_path}-2}"
     fi
-    # Expand leading ~/
-    if [[ "$file_path" == "~/"* ]]; then
-        file_path="$HOME/${file_path:2}"
-    fi
-
+    [[ "$file_path" == "~/"* ]] && file_path="$HOME/${file_path:2}"
     if [[ ! -f "$file_path" || ! -r "$file_path" ]]; then
-        IMPORT_ERR="File not found or unreadable: $file_path"
-        return 1
+        IMPORT_ERR="File not found or unreadable: $file_path"; return 1
     fi
     if ! validate_properties_file "$file_path"; then
-        IMPORT_ERR="Invalid color-scheme file (expected Termux .properties)."
-        return 1
+        IMPORT_ERR="Invalid color-scheme file (expected Termux .properties)."; return 1
     fi
-
     sanitize_scheme_label "$file_path"
-    ensure_termux_dir || { IMPORT_ERR="Failed to create $TERMUX_DIR."; return 1; }
-    cp -f -- "$file_path" "$TERMUX_DIR/colors.properties" || { IMPORT_ERR="Failed to copy color-scheme."; return 1; }
-    printf '%s\n' "$LABEL_RESULT" > "$TERMUX_DIR/.current_color" || { IMPORT_ERR="Failed to save active color state."; return 1; }
-    active_color="$LABEL_RESULT"
-
-    local osc_ok=0
-    apply_live_osc_colors "$TERMUX_DIR/colors.properties" && osc_ok=1
-    if (( do_reload )); then
-        local rrc=0
-        if (( interactive && osc_ok )); then
-            trigger_reload 1 || rrc=$?
-        else
-            trigger_reload 0 || rrc=$?
-        fi
-        (( rrc == 1 )) && return 3
-        return "$rrc"
-    fi
-    return 0
+    _commit_import "$file_path" "$LABEL_RESULT" "$do_reload" "$interactive"
 }
 
 import_url_file () {
-    local url="$1"
-    local do_reload="${2:-1}"
-    local interactive="${3:-0}"
+    local url="$1" do_reload="${2:-1}" interactive="${3:-0}" dl_tool="" dl_ok=0 temp_file=""
     IMPORT_ERR=""
-
     if [[ ! "$url" =~ ^https?://[^[:space:]]+$ ]]; then
-        IMPORT_ERR="Invalid URL (must start with http:// or https://)."
-        return 1
+        IMPORT_ERR="Invalid URL (must start with http:// or https://)."; return 1
     fi
-
-    local dl_tool=""
-    if command -v curl >/dev/null 2>&1; then
-        dl_tool="curl"
-    elif command -v wget >/dev/null 2>&1; then
-        dl_tool="wget"
-    else
-        IMPORT_ERR="Neither curl nor wget is installed."
-        return 1
-    fi
+    if command -v curl >/dev/null 2>&1; then dl_tool="curl"
+    elif command -v wget >/dev/null 2>&1; then dl_tool="wget"
+    else IMPORT_ERR="Neither curl nor wget is installed."; return 1; fi
 
     [[ -d "$TMP_DIR" ]] || mkdir -p -- "$TMP_DIR" || { IMPORT_ERR="Failed to create temp directory."; return 1; }
-    local temp_file
     temp_file="$(mktemp "$TMP_DIR/termux_XXXXXXXXXX.properties")" || { IMPORT_ERR="Failed to create temporary file."; return 1; }
     _ACTIVE_TMP="$temp_file"
 
-    local dl_ok=0
     if [[ "$dl_tool" == "curl" ]]; then
         curl -fsSL --connect-timeout 10 --max-time 30 --max-filesize "$MAX_IMPORT_BYTES" -o "$temp_file" -- "$url" 2>/dev/null && dl_ok=1
     else
         wget -q --timeout=15 --tries=2 -O "$temp_file" -- "$url" 2>/dev/null && dl_ok=1
     fi
-
     if (( ! dl_ok )); then
-        cleanup_temp
-        IMPORT_ERR="Download failed. Check the URL or network connection."
-        return 1
+        cleanup_temp; IMPORT_ERR="Download failed. Check the URL or network connection."; return 1
     fi
     if ! validate_properties_file "$temp_file"; then
-        cleanup_temp
-        IMPORT_ERR="Downloaded file is not a valid Termux color-scheme."
-        return 1
+        cleanup_temp; IMPORT_ERR="Downloaded file is not a valid Termux color-scheme."; return 1
     fi
-
     sanitize_scheme_label "$url"
-    ensure_termux_dir || { cleanup_temp; IMPORT_ERR="Failed to create $TERMUX_DIR."; return 1; }
-    cp -f -- "$temp_file" "$TERMUX_DIR/colors.properties" || { cleanup_temp; IMPORT_ERR="Failed to apply downloaded color-scheme."; return 1; }
+    local rc=0
+    _commit_import "$temp_file" "$LABEL_RESULT" "$do_reload" "$interactive" || rc=$?
     cleanup_temp
-    printf '%s\n' "$LABEL_RESULT" > "$TERMUX_DIR/.current_color" || { IMPORT_ERR="Failed to save active color state."; return 1; }
-    active_color="$LABEL_RESULT"
-
-    local osc_ok=0
-    apply_live_osc_colors "$TERMUX_DIR/colors.properties" && osc_ok=1
-    if (( do_reload )); then
-        local rrc=0
-        if (( interactive && osc_ok )); then
-            trigger_reload 1 || rrc=$?
-        else
-            trigger_reload 0 || rrc=$?
-        fi
-        (( rrc == 1 )) && return 3
-        return "$rrc"
-    fi
-    return 0
+    return "$rc"
 }
 
-## Resolve item by 1-based number, exact name, or substring (case-insensitive)
-## Returns: 0 = unique match (MATCH_INDEX), 1 = no match, 2 = out of range, 3 = multiple (MATCH_LIST), 4 = empty list
+## Resolve item by 1-based number, O(1) exact map lookup, or cached-lowercase substring
+## Returns: 0 = unique (MATCH_INDEX), 1 = none, 2 = out of range, 3 = multiple (MATCH_LIST), 4 = empty
 resolve_item () {
-    local kind="$1"
-    local query="$2"
-    local force_filter="${3:-0}"
-    local total i q_low name_low file_low
-
-    MATCH_INDEX=-1
-    MATCH_LIST=()
-
+    local kind="$1" query="$2" force_filter="${3:-0}"
+    local -n _nr_files _nr_map _nr_low
     if [[ "$kind" == "colors" ]]; then
-        total=$total_colors
+        _nr_files=color_schemes; _nr_map=color_map; _nr_low=color_names_low
     else
-        total=$total_fonts
+        _nr_files=fonts_list; _nr_map=font_map; _nr_low=font_names_low
     fi
+    local total=${#_nr_files[@]}
+    MATCH_INDEX=-1; MATCH_LIST=()
     (( total > 0 )) || return 4
 
     if (( ! force_filter )) && [[ "$query" =~ ^[0-9]+$ ]]; then
         local num=$(( 10#$query ))
         if (( num >= 1 && num <= total )); then
-            MATCH_INDEX=$(( num - 1 ))
-            return 0
+            MATCH_INDEX=$(( num - 1 )); return 0
         fi
         return 2
     fi
 
-    q_low="${query,,}"
+    local LC_ALL=C q_low="${query,,}"
+    if (( ! force_filter )) && [[ -n "$q_low" ]]; then
+        ensure_index_map "$kind"
+        if [[ -n "${_nr_map["$q_low"]:-}" ]]; then
+            MATCH_INDEX="${_nr_map["$q_low"]}"; return 0
+        fi
+    fi
+
+    ensure_names_low "$kind"
+    local i
     for (( i = 0; i < total; i++ )); do
-        if [[ "$kind" == "colors" ]]; then
-            name_low="${color_names[i],,}"
-            file_low="${color_schemes[i],,}"
-        else
-            name_low="${font_names[i],,}"
-            file_low="${fonts_list[i],,}"
-        fi
-
-        if (( ! force_filter )) && [[ "$name_low" == "$q_low" || "$file_low" == "$q_low" ]]; then
-            MATCH_INDEX=$i
-            return 0
-        fi
-        if [[ "$name_low" == *"$q_low"* ]]; then
-            MATCH_LIST+=("$i")
-        fi
+        [[ "${_nr_low[i]}" == *"$q_low"* ]] && MATCH_LIST+=("$i")
     done
-
-    if (( ${#MATCH_LIST[@]} == 0 )); then
-        return 1
-    elif (( ! force_filter && ${#MATCH_LIST[@]} == 1 )); then
-        MATCH_INDEX="${MATCH_LIST[0]}"
-        return 0
+    local mcount=${#MATCH_LIST[@]}
+    (( mcount == 0 )) && return 1
+    if (( ! force_filter && mcount == 1 )); then
+        MATCH_INDEX="${MATCH_LIST[0]}"; return 0
     fi
     return 3
 }
 
-## Format status text into STATUS_RESULT (zero-fork via printf -v)
+## CLI Usage & Fast Path (lazy loading + O(1) direct file lookup)
+_print_list () {
+    local heading="$1" active="$2"
+    local -n _nr_f="$3" _nr_n="$4"
+    local total=${#_nr_f[@]} i marker out="" _line=""
+    if (( IS_TTY_OUT )); then
+        out+="${BOLD}${GREEN}${heading} (${total}):${RESET}"$'\n'
+        for (( i = 0; i < total; i++ )); do
+            marker=""
+            [[ "${_nr_f[i]}" == "$active" ]] && marker=" ${GREEN}*${RESET}"
+            printf -v _line '  %s[%2d]%s %s%s\n' "$BLUE" "$(( i + 1 ))" "$RESET" "${_nr_n[i]}" "$marker"
+            out+="$_line"
+        done
+    else
+        local _ifs="$IFS"; IFS=$'\n'
+        (( total > 0 )) && out="${_nr_n[*]}"$'\n'
+        IFS="$_ifs"
+    fi
+    printf '%s' "$out"
+}
+
+cli_list () {
+    local t="${1:-all}"
+    t="${t,,}"
+    if [[ "$t" != "all" && "$t" != "colors" && "$t" != "fonts" ]]; then
+        printf 'Unknown list target: %s (expected colors, fonts, or all)\n' "$1" >&2
+        return 1
+    fi
+    if [[ "$t" == "all" || "$t" == "colors" ]]; then
+        ensure_colors_loaded
+        _print_list "Colors" "$active_color" color_schemes color_names
+    fi
+    [[ "$t" == "all" ]] && (( IS_TTY_OUT )) && printf '\n'
+    if [[ "$t" == "all" || "$t" == "fonts" ]]; then
+        ensure_fonts_loaded
+        _print_list "Fonts" "$active_font" fonts_list font_names
+    fi
+}
+
+_cli_apply () {
+    local kind="$1" query="$2" label ext dir
+    local -n _nr_files _nr_names _nr_map
+    if [[ "$kind" == "colors" ]]; then
+        label="color"; ext=".properties"; dir="$COLORS_DIR"
+        _nr_files=color_schemes; _nr_names=color_names; _nr_map=color_map
+    else
+        label="font"; ext=".ttf"; dir="$FONTS_DIR"
+        _nr_files=fonts_list; _nr_names=font_names; _nr_map=font_map
+    fi
+
+    local q_low="${query,,}"
+
+    # O(1) direct file fast-path (skips directory globbing completely!)
+    if [[ "$q_low" != "next" && "$q_low" != "prev" && "$query" != */* && ! "$query" =~ ^[0-9]+$ ]]; then
+        local direct=""
+        if [[ -f "$dir/$query" ]]; then direct="$query"
+        elif [[ -f "$dir/${query}${ext}" ]]; then direct="${query}${ext}"; fi
+        if [[ -n "$direct" ]]; then
+            if [[ "$kind" == "colors" ]]; then
+                set_color_file_direct "$direct" 0 0 -1 0 || { printf 'Failed to apply color scheme.\n' >&2; return 1; }
+            else
+                set_font_file_direct "$direct" 0 0 || { printf 'Failed to apply font.\n' >&2; return 1; }
+            fi
+            printf '%sApplied %s:%s %s\n' "$GREEN" "$label" "$RESET" "${direct%.*}"
+            return 0
+        fi
+    fi
+
+    if [[ "$kind" == "colors" ]]; then ensure_colors_loaded; else ensure_fonts_loaded; fi
+    local total=${#_nr_files[@]}
+    if (( total == 0 )); then
+        printf 'No %ss found in %s\n' "$label" "$dir" >&2; return 1
+    fi
+
+    local idx=-1
+    if [[ "$q_low" == "next" || "$q_low" == "prev" ]]; then
+        local cur_file cur_idx=-1
+        if [[ "$kind" == "colors" ]]; then cur_file="$active_color"; else cur_file="$active_font"; fi
+        if [[ -n "$cur_file" ]]; then
+            ensure_index_map "$kind"
+            cur_idx="${_nr_map["${cur_file,,}"]:--1}"
+        fi
+        if [[ "$q_low" == "next" ]]; then
+            idx=$(( cur_idx < 0 ? 0 : (cur_idx + 1) % total ))
+        else
+            idx=$(( cur_idx < 0 ? total - 1 : (cur_idx - 1 + total) % total ))
+        fi
+    else
+        local rc=0
+        resolve_item "$kind" "$query" 0 || rc=$?
+        case "$rc" in
+            0) idx=$MATCH_INDEX ;;
+            2) printf '%s index out of range (1-%d): %s\n' "${label^}" "$total" "$query" >&2; return 1 ;;
+            3)
+                printf 'Ambiguous %s "%s". Matches:\n' "$label" "$query" >&2
+                local m
+                for m in "${MATCH_LIST[@]}"; do
+                    printf '  [%d] %s\n' "$(( m + 1 ))" "${_nr_names[m]}" >&2
+                done
+                return 1 ;;
+            *) printf '%s not found: %s\n' "${label^}" "$query" >&2; return 1 ;;
+        esac
+    fi
+
+    if [[ "$kind" == "colors" ]]; then
+        set_color_by_index "$idx" 0 0 0 || { printf 'Failed to apply color scheme.\n' >&2; return 1; }
+    else
+        set_font_by_index "$idx" 0 0 || { printf 'Failed to apply font.\n' >&2; return 1; }
+    fi
+    printf '%sApplied %s:%s %s\n' "$GREEN" "$label" "$RESET" "${_nr_names[idx]}"
+}
+
+cli_main () {
+    local opt_color="" opt_font="" opt_import="" opt_random=0 opt_status=0 opt_list="" need_reload=0
+
+    while (( $# > 0 )); do
+        case "$1" in
+            -h|--help) show_help; return 0 ;;
+            -c|--color)  (( $# >= 2 )) && [[ -n "$2" ]] || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }; opt_color="$2"; shift 2 ;;
+            --color=*)   opt_color="${1#*=}"; [[ -n "$opt_color" ]] || { printf 'Missing argument for --color\n' >&2; return 1; }; shift ;;
+            -f|--font)   (( $# >= 2 )) && [[ -n "$2" ]] || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }; opt_font="$2"; shift 2 ;;
+            --font=*)    opt_font="${1#*=}"; [[ -n "$opt_font" ]] || { printf 'Missing argument for --font\n' >&2; return 1; }; shift ;;
+            -r|--random) opt_random=1; shift ;;
+            -i|--import) (( $# >= 2 )) && [[ -n "$2" ]] || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }; opt_import="$2"; shift 2 ;;
+            --import=*)  opt_import="${1#*=}"; [[ -n "$opt_import" ]] || { printf 'Missing argument for --import\n' >&2; return 1; }; shift ;;
+            -l|--list)
+                if (( $# >= 2 )) && [[ "$2" != -* ]]; then opt_list="$2"; shift 2
+                else opt_list="all"; shift; fi ;;
+            --list=*)    opt_list="${1#*=}"; shift ;;
+            -s|--status) opt_status=1; shift ;;
+            *) printf 'Unknown option: %s (try --help)\n' "$1" >&2; return 1 ;;
+        esac
+    done
+
+    local color_ops=0
+    [[ -n "$opt_color" ]] && (( ++color_ops ))
+    (( opt_random )) && (( ++color_ops ))
+    [[ -n "$opt_import" ]] && (( ++color_ops ))
+    if (( color_ops > 1 )); then
+        printf 'Cannot combine --color, --random, and --import in the same command.\n' >&2
+        return 1
+    fi
+
+    # Only read tiny state files when needed
+    if (( opt_status || opt_random )) || [[ -n "$opt_list" ]] || \
+       [[ "${opt_color,,}" == "next" || "${opt_color,,}" == "prev" || "${opt_font,,}" == "next" || "${opt_font,,}" == "prev" ]]; then
+        load_current_state
+    fi
+
+    [[ -n "$opt_list" ]] && { cli_list "$opt_list" || return 1; }
+
+    if [[ -n "$opt_color" ]]; then
+        _cli_apply colors "$opt_color" || return 1
+        need_reload=1
+    elif (( opt_random )); then
+        ensure_colors_loaded
+        pick_random_color_index || { printf 'No color schemes found in %s\n' "$COLORS_DIR" >&2; return 1; }
+        set_color_by_index "$RANDOM_INDEX" 0 0 0 || { printf 'Failed to apply random color scheme.\n' >&2; return 1; }
+        printf '%sApplied random color:%s %s\n' "$GREEN" "$RESET" "${color_names[RANDOM_INDEX]}"
+        need_reload=1
+    elif [[ -n "$opt_import" ]]; then
+        local irc=0
+        if [[ "$opt_import" =~ ^https?:// ]]; then import_url_file "$opt_import" 0 0 || irc=$?
+        else import_local_file "$opt_import" 0 0 || irc=$?; fi
+        (( irc == 0 )) || { printf '%s\n' "${IMPORT_ERR:-Import failed.}" >&2; return 1; }
+        printf '%sImported color:%s %s\n' "$GREEN" "$RESET" "${active_color%.*}"
+        need_reload=1
+    fi
+
+    if [[ -n "$opt_font" ]]; then
+        _cli_apply fonts "$opt_font" || return 1
+        need_reload=1
+    fi
+
+    if (( need_reload )); then
+        local rrc=0
+        trigger_reload 0 || rrc=$?
+        (( rrc == 1 )) && printf 'Warning: settings saved, but Termux reload failed.\n' >&2
+    fi
+
+    if (( opt_status )); then
+        local sc="${active_color%.*}" sf="${active_font%.*}"
+        printf 'Color: %s\nFont:  %s\n' "${sc:-default}" "${sf:-default}"
+    fi
+    return 0
+}
+
+## Exit before parsing interactive TUI when invoked with CLI options
+if [[ "${BASH_SOURCE[0]}" == "$0" ]] && (( $# > 0 )); then
+    cli_main "$@"
+    exit $?
+fi
+
+## Pre-built Banner (with per-line CEOL for zero-flash in-place redraws)
+BANNER_TEXT="${CEOL}
+    ${BLUE}┌──────────────────────────────────────────────────┐${CEOL}
+    ${BLUE}│${RED}░▀█▀░█▀▀░█▀▄░█▄█░█░█░█░█${ORANGE}░░░░░${GREEN}█▀▀░▀█▀░█░█░█░░░█▀▀░░${BLUE}│${CEOL}
+    ${BLUE}│${RED}░░█░░█▀▀░█▀▄░█░█░█░█░▄▀▄${ORANGE}░▄▄▄${RED}░${GREEN}▀▀█░░█░░░█░░█░░░█▀▀░░${BLUE}│${CEOL}
+    ${BLUE}│${RED}░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀${ORANGE}░░░░░${GREEN}▀▀▀░░▀░░░▀░░▀▀▀░▀▀▀░░${BLUE}│${CEOL}
+    ${BLUE}└──────────────────────────────────────────────────┘${CEOL}
+    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x${RESET}${CEOL}"
+[[ -n "$PALETTE_BAR" ]] && BANNER_TEXT+=$'\n'"${PALETTE_BAR}${CEOL}"
+
+## Small Pure-Bash Helpers
+trim_ws () {
+    local s="${1%$'\r'}"
+    [[ "$s" == [[:space:]]* ]] && s="${s#"${s%%[![:space:]]*}"}"
+    [[ "$s" == *[[:space:]] ]] && s="${s%"${s##*[![:space:]]}"}"
+    TRIM_RESULT="$s"
+}
+
+get_term_size () {
+    if (( COLUMNS > 0 && LINES > 0 )); then
+        TERM_COLS=$COLUMNS; TERM_LINES=$LINES; return
+    fi
+    if (( COLUMNS > 0 )); then
+        TERM_COLS=$COLUMNS
+        (( TERM_LINES > 0 )) || TERM_LINES=24
+        return
+    fi
+    (( TERM_COLS > 0 && TERM_LINES > 0 )) && return
+    if (( IS_TTY_IN )); then
+        local _r _c
+        if IFS=' ' read -r _r _c < <(stty size 2>/dev/null); then
+            [[ "$_c" =~ ^[0-9]+$ ]] && (( _c > 0 )) && TERM_COLS=$_c
+            [[ "$_r" =~ ^[0-9]+$ ]] && (( _r > 0 )) && TERM_LINES=$_r
+        fi
+    fi
+    (( TERM_COLS > 0 ))  || TERM_COLS=80
+    (( TERM_LINES > 0 )) || TERM_LINES=24
+}
+
+## Wrap ANSI escapes with readline non-printing markers (\001..\002) for `read -e`
+rl_wrap () {
+    local raw="$1"
+    if (( ! IS_TTY_OUT )) || [[ -z "$RESET" ]]; then
+        RL_PROMPT="$raw"; return
+    fi
+    local esc=$'\033' out="" rest="$raw" prefix tail seq
+    while [[ "$rest" == *"$esc["* ]]; do
+        prefix="${rest%%"$esc["*}"
+        tail="${rest#*"$esc["}"
+        if [[ "$tail" =~ ^([0-9;?]*[a-zA-Z])(.*)$ ]]; then
+            seq="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[2]}"
+            out+="${prefix}"$'\001'"${esc}[${seq}"$'\002'
+        else
+            out+="${prefix}${esc}["; rest="$tail"
+        fi
+    done
+    RL_PROMPT="${out}${rest}"
+}
+
+## Single-key read on TTY: recognizes arrows/Esc silently with zero leaked garbage
+read_key () {
+    local prompt="$1" echo_key="${2:-1}" key=""
+    if (( IS_TTY_IN )); then
+        [[ -n "$prompt" ]] && printf '%s' "$prompt"
+        IFS= read -rsn 1 key || return 1
+        if [[ "$key" == $'\033' ]]; then
+            local c1="" c2="" _ext=""
+            if IFS= read -rsn 1 -t 0.03 c1; then
+                if [[ "$c1" == "[" || "$c1" == "O" ]]; then
+                    IFS= read -rsn 1 -t 0.03 c2 || true
+                    case "$c2" in
+                        A) key="UP" ;;
+                        B) key="DOWN" ;;
+                        C) key="RIGHT" ;;
+                        D) key="LEFT" ;;
+                        [0-9]) IFS= read -rsn 3 -t 0.02 _ext || true; key="ESC_SEQ" ;;
+                        *) key="ESC_SEQ" ;;
+                    esac
+                else
+                    key="ESC_SEQ"
+                fi
+            else
+                key="ESC"
+            fi
+        elif (( echo_key )) && [[ -n "$key" && "$key" != $'\r' ]]; then
+            printf '%s\n' "$key"
+        fi
+    else
+        IFS= read -r key || return 1
+        trim_ws "$key"; key="$TRIM_RESULT"
+    fi
+    READ_RESULT="$key"
+    return 0
+}
+
+read_line () {
+    local prompt="$1" line=""
+    if (( IS_TTY_IN )); then
+        rl_wrap "$prompt"
+        IFS= read -r -e -p "$RL_PROMPT" line || return 1
+    else
+        IFS= read -r line || return 1
+    fi
+    trim_ws "$line"
+    READ_RESULT="$TRIM_RESULT"
+    return 0
+}
+
+## Undo History Helpers
+push_color_history () {
+    local prev="$1"
+    [[ -n "$prev" ]] || return 0
+    local n=${#color_history[@]}
+    (( n > 0 )) && [[ "${color_history[n-1]}" == "$prev" ]] && return 0
+    local raw=""
+    if [[ ! -f "$COLORS_DIR/$prev" && -r "$TERMUX_DIR/colors.properties" ]]; then
+        IFS= read -r -d '' raw < "$TERMUX_DIR/colors.properties" || true
+    fi
+    color_history+=("$prev")
+    color_hist_data+=("$raw")
+    if (( ${#color_history[@]} > MAX_HISTORY )); then
+        color_history=("${color_history[@]:1}")
+        color_hist_data=("${color_hist_data[@]:1}")
+    fi
+}
+
+push_font_history () {
+    local prev="$1"
+    [[ -n "$prev" ]] || return 0
+    local n=${#font_history[@]}
+    (( n > 0 )) && [[ "${font_history[n-1]}" == "$prev" ]] && return 0
+    font_history+=("$prev")
+    (( ${#font_history[@]} > MAX_HISTORY )) && font_history=("${font_history[@]:1}")
+}
+
+undo_color () {
+    local n=${#color_history[@]}
+    (( n > 0 )) || return 4
+    local last=$(( n - 1 ))
+    local target="${color_history[last]}"
+    local raw="${color_hist_data[last]}"
+    unset 'color_history[last]' 'color_hist_data[last]'
+
+    ensure_index_map colors
+    local idx=-1
+    [[ -n "$target" ]] && idx="${color_map["${target,,}"]:--1}"
+    if (( idx >= 0 )); then
+        set_color_by_index "$idx" 1 1 0
+        return $?
+    elif [[ -n "$raw" ]]; then
+        ensure_termux_dir || return 1
+        local dst="$TERMUX_DIR/colors.properties"
+        [[ -L "$dst" || ( -e "$dst" && ! -w "$dst" ) ]] && { rm -f -- "$dst" || return 1; }
+        printf '%s' "$raw" > "$dst" || return 1
+        printf '%s\n' "$target" > "$TERMUX_DIR/.current_color" || return 1
+        active_color="$target"
+        local osc_ok=0
+        apply_live_osc_colors "$dst" -1 && osc_ok=1
+        finalize_reload 1 1 "$osc_ok"
+        return $?
+    fi
+    return 1
+}
+
+undo_font () {
+    local n=${#font_history[@]}
+    (( n > 0 )) || return 4
+    local last=$(( n - 1 ))
+    local target="${font_history[last]}"
+    unset 'font_history[last]'
+    ensure_index_map fonts
+    local idx=-1
+    [[ -n "$target" ]] && idx="${font_map["${target,,}"]:--1}"
+    (( idx >= 0 )) || return 1
+    set_font_by_index "$idx" 1 0
+}
+
 format_apply_status () {
-    local label="$1"
-    local name="$2"
-    local rc="$3"
+    local label="$1" name="$2" rc="$3"
     case "$rc" in
         0) printf -v STATUS_RESULT '    %s[%s*%s] %sApplied %s: %s%s%s' "$BLUE" "$GREEN" "$BLUE" "$GREEN" "$label" "$CYAN" "$name" "$RESET" ;;
         2) printf -v STATUS_RESULT '    %s[%s*%s] %sSaved %s: %s%s %s(reload unavailable)%s' "$BLUE" "$GREEN" "$BLUE" "$GREEN" "$label" "$CYAN" "$name" "$DIM" "$RESET" ;;
@@ -662,187 +938,406 @@ format_apply_status () {
     esac
 }
 
-## Buffered Multi-Column Grid Renderer (column-major, adaptive to terminal width)
-browse_items () {
-    local kind="$1"
-    local title prompt_label total active_file
-    local filter="" status_msg=""
+## Zero-Enter Instant Live-Preview Mode (arrow keys / n / p / r / u / Esc revert)
+live_preview () {
+    local kind="$1" filter="$2"
+    shift 2
+    local -a v_idx=("$@")
+    local n=${#v_idx[@]}
+    (( n > 0 )) || return 0
 
+    local -n _nr_files _nr_names _nr_map
+    local orig_file orig_raw=""
     if [[ "$kind" == "colors" ]]; then
-        title="Colors"
-        prompt_label="Color Scheme"
-        total=$total_colors
+        _nr_files=color_schemes; _nr_names=color_names; _nr_map=color_map
+        orig_file="$active_color"
+        if [[ -n "$orig_file" && ! -f "$COLORS_DIR/$orig_file" && -r "$TERMUX_DIR/colors.properties" ]]; then
+            IFS= read -r -d '' orig_raw < "$TERMUX_DIR/colors.properties" || true
+        fi
     else
-        title="Fonts"
-        prompt_label="Font"
-        total=$total_fonts
+        _nr_files=fonts_list; _nr_names=font_names; _nr_map=font_map
+        orig_file="$active_font"
     fi
 
+    # Locate starting position in view
+    local cur_pos=0 i cur_file="$orig_file"
+    for (( i = 0; i < n; i++ )); do
+        if [[ "${_nr_files[v_idx[i]]}" == "$cur_file" ]]; then
+            cur_pos=$i; break
+        fi
+    done
+
+    local bar_w=24 filled empty pct bar_f="━━━━━━━━━━━━━━━━━━━━━━━━" bar_e="────────────────────────"
+    local buf key item_idx name note="" target_pos rc=0
+    local badge="" badge_plain="" p1 p2 p3 hdr_plain name_plain bar_plain
+    if [[ -n "$filter" ]]; then
+        local f_disp="$filter"
+        (( ${#f_disp} > 14 )) && f_disp="${f_disp:0:13}…"
+        badge=" ${DIM}('${f_disp}')${RESET}"
+        badge_plain=" ('${f_disp}')"
+    fi
+
+    # Ensure the terminal immediately previews the shown item (Esc still reverts to orig_file)
+    if [[ "${_nr_files[v_idx[cur_pos]]}" != "$orig_file" ]]; then
+        if [[ "$kind" == "colors" ]]; then
+            set_color_by_index "${v_idx[cur_pos]}" 1 1 1 || true
+        else
+            set_font_by_index "${v_idx[cur_pos]}" 1 1 || true
+        fi
+    fi
+
+    # Clear once on entry so in-place redraws never flash
+    (( IS_TTY_OUT )) && printf '%s' "$CLEAR_SCR"
+
+    while true; do
+        item_idx="${v_idx[cur_pos]}"
+        name="${_nr_names[item_idx]}"
+        pct=$(( (cur_pos + 1) * 100 / n ))
+        filled=$(( ( (cur_pos + 1) * bar_w + n - 1 ) / n ))
+        (( filled > bar_w )) && filled=$bar_w
+        empty=$(( bar_w - filled ))
+
+        hdr_plain=" LIVE PREVIEW${badge_plain}  [$(( cur_pos + 1 ))/${n}]"
+        name_plain=" ${name}  (#$(( item_idx + 1 )))"
+        bar_plain=" ${bar_f:0:filled}${bar_e:0:empty}  ${pct}%"
+        p1=$(( 50 - ${#hdr_plain} ));  (( p1 < 0 )) && p1=0
+        p2=$(( 50 - ${#name_plain} )); (( p2 < 0 )) && p2=0
+        p3=$(( 50 - ${#bar_plain} ));  (( p3 < 0 )) && p3=0
+
+        buf="${HIDE_CUR}${HOME_CUR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+        buf+="    ${BLUE}┌──────────────────────────────────────────────────┐${CEOL}"$'\n'
+        buf+="    ${BLUE}│${RESET} ${GREEN}${BOLD}LIVE PREVIEW${RESET}${badge}  ${DIM}[$(( cur_pos + 1 ))/${n}]${RESET}${SPACES:0:p1}${BLUE}│${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}│${RESET} ${CYAN}${BOLD}${name}${RESET}  ${DIM}(#$(( item_idx + 1 )))${RESET}${SPACES:0:p2}${BLUE}│${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}│${RESET} ${GREEN}${bar_f:0:filled}${DIM}${bar_e:0:empty}${RESET}  ${DIM}${pct}%${RESET}${SPACES:0:p3}${BLUE}│${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}├──────────────────────────────────────────────────┤${CEOL}"$'\n'
+        if [[ "$kind" == "colors" ]]; then
+            if [[ -n "$RESET" ]]; then
+                buf+="    ${BLUE}│${RESET} "$'\033[40m    \033[41m    \033[42m    \033[43m    \033[44m    \033[45m    \033[46m    \033[47m    \033[0m'"  ${DIM}0-7${RESET}            ${BLUE}│${RESET}${CEOL}"$'\n'
+                buf+="    ${BLUE}│${RESET} "$'\033[100m    \033[101m    \033[102m    \033[103m    \033[104m    \033[105m    \033[106m    \033[107m    \033[0m'"  ${DIM}8-15${RESET}           ${BLUE}│${RESET}${CEOL}"$'\n'
+                buf+="    ${BLUE}│                                                  │${RESET}${CEOL}"$'\n'
+            fi
+            buf+="    ${BLUE}│${RESET} ${GREEN}user@termux${RESET}:${BLUE}~/app${RESET}\$ ${WHITE}git status -sb${RESET}                ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${DIM}# Live contrast & syntax sample${RESET}                  ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${MAGENTA}fn${RESET} ${BLUE}greet${RESET}(${ORANGE}n${RESET}: ${CYAN}&str${RESET}) = ${GREEN}\"hello\"${RESET} ${RED}!err${RESET}                 ${BLUE}│${RESET}${CEOL}"$'\n'
+        else
+            buf+="    ${BLUE}│${RESET} ${WHITE}ABCDEFGHIJKLM NOPQRSTUVWXYZ${RESET}                      ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${WHITE}abcdefghijklm nopqrstuvwxyz${RESET}                      ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${CYAN}0O1lI  S5  Z2  B8  {} [] () <>${RESET}                   ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${ORANGE}!= === == => -> <- <= >= :: && ||${RESET}                ${BLUE}│${RESET}${CEOL}"$'\n'
+            buf+="    ${BLUE}│${RESET} ${GREEN}user@termux${RESET}:${BLUE}~${RESET}\$ ${WHITE}ls -la --color${RESET}                    ${BLUE}│${RESET}${CEOL}"$'\n'
+        fi
+        buf+="    ${BLUE}└──────────────────────────────────────────────────┘${RESET}${CEOL}"$'\n'"${CEOL}"$'\n'
+        if [[ "$kind" == "colors" ]]; then
+            buf+="    ${DIM}←/→ p/n cycle · r random · u undo · Enter keep · Esc revert · q quit${RESET}${CEOL}"$'\n'
+        else
+            buf+="    ${DIM}←/→ p/n cycle · u undo · Enter keep · Esc revert · q quit${RESET}${CEOL}"$'\n'
+        fi
+        [[ -n "$note" ]] && buf+="${note}${CEOL}"$'\n'
+        note=""
+        buf+="${CBELOW}${SHOW_CUR}"
+        printf '%s' "$buf"
+
+        if ! read_key "" 0; then
+            exit 0
+        fi
+        key="$READ_RESULT"
+        case "${key,,}" in
+            right|down|n|j|" ")
+                target_pos=$(( (cur_pos + 1) % n )) ;;
+            left|up|p|k)
+                target_pos=$(( (cur_pos - 1 + n) % n )) ;;
+            r)
+                if [[ "$kind" == "colors" && $n -gt 1 ]]; then
+                    target_pos=$(( RANDOM % n ))
+                    (( target_pos == cur_pos )) && target_pos=$(( (target_pos + 1 + (RANDOM % (n - 1))) % n ))
+                else
+                    continue
+                fi ;;
+            u)
+                rc=0
+                if [[ "$kind" == "colors" ]]; then
+                    undo_color || rc=$?
+                    cur_file="$active_color"
+                else
+                    undo_font || rc=$?
+                    cur_file="$active_font"
+                fi
+                if (( rc == 4 )); then
+                    note="    ${BLUE}[${RED}!${BLUE}] ${ORANGE}Nothing to undo.${RESET}"
+                else
+                    for (( i = 0; i < n; i++ )); do
+                        [[ "${_nr_files[v_idx[i]]}" == "$cur_file" ]] && { cur_pos=$i; break; }
+                    done
+                    format_apply_status "previous ${kind%s}" "${cur_file%.*}" "$rc"
+                    note="$STATUS_RESULT"
+                fi
+                continue ;;
+            ""|s|b|keep)
+                PREVIEW_STATUS="    ${BLUE}[${GREEN}*${BLUE}] ${GREEN}Kept ${kind%s}: ${CYAN}${name}${RESET}"
+                return 0 ;;
+            esc|c|cancel)
+                if [[ -n "$orig_file" ]]; then
+                    ensure_index_map "$kind"
+                    local oidx="${_nr_map["${orig_file,,}"]:--1}"
+                    if [[ "$kind" == "colors" ]]; then
+                        if (( oidx >= 0 )); then
+                            set_color_by_index "$oidx" 1 1 0 || true
+                        elif [[ -n "$orig_raw" ]]; then
+                            printf '%s' "$orig_raw" > "$TERMUX_DIR/colors.properties" 2>/dev/null || true
+                            printf '%s\n' "$orig_file" > "$TERMUX_DIR/.current_color" 2>/dev/null || true
+                            active_color="$orig_file"
+                            apply_live_osc_colors "$TERMUX_DIR/colors.properties" -1 || true
+                            trigger_reload 1 || true
+                        fi
+                    elif (( oidx >= 0 )); then
+                        set_font_by_index "$oidx" 1 0 || true
+                    fi
+                    PREVIEW_STATUS="    ${BLUE}[${ORANGE}*${BLUE}] ${ORANGE}Reverted to: ${CYAN}${orig_file%.*}${RESET}"
+                else
+                    PREVIEW_STATUS=""
+                fi
+                return 0 ;;
+            q)
+                printf '\n    %s[%s*%s] %sBye Bye, Have A Nice Day!%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET"
+                exit 0 ;;
+            *)
+                continue ;;
+        esac
+
+        cur_pos=$target_pos
+        item_idx="${v_idx[cur_pos]}"
+        rc=0
+        if [[ "$kind" == "colors" ]]; then
+            set_color_by_index "$item_idx" 1 1 1 || rc=$?
+            format_apply_status "color" "${_nr_names[item_idx]}" "$rc"
+        else
+            set_font_by_index "$item_idx" 1 1 || rc=$?
+            format_apply_status "font" "${_nr_names[item_idx]}" "$rc"
+        fi
+        note="$STATUS_RESULT"
+    done
+}
+
+## Render one row of the cached multi-column grid (used for full build & O(1) dirty-row patch)
+_render_grid_row () {
+    local r="$1" rows="$2" cols="$3" n="$4" idx_w="$5" cell_w="$6" gap="$7" active_file="$8"
+    local -n _nr_f="$9" _nr_n="${10}" _nr_v="${11}"
+    local line="    " c pos item_idx name file_val has_next num_str entry_len pad_len pad
+    for (( c = 0; c < cols; c++ )); do
+        pos=$(( c * rows + r ))
+        (( pos < n )) || continue
+        item_idx="${_nr_v[pos]}"
+        name="${_nr_n[item_idx]}"
+        file_val="${_nr_f[item_idx]}"
+        has_next=0
+        (( c + 1 < cols && pos + rows < n )) && has_next=1
+        printf -v num_str "%${idx_w}d" "$(( item_idx + 1 ))"
+        if [[ "$file_val" == "$active_file" ]]; then
+            line+="${GREEN}${BOLD}[${num_str}] ${name}*${RESET}"
+        elif (( has_next )); then
+            line+="${BLUE}[${ORANGE}${num_str}${BLUE}] ${ORANGE}${name} ${RESET}"
+        else
+            line+="${BLUE}[${ORANGE}${num_str}${BLUE}] ${ORANGE}${name}${RESET}"
+        fi
+        if (( has_next )); then
+            entry_len=$(( idx_w + ${#name} + 4 ))
+            pad_len=$(( cell_w - entry_len + gap ))
+            if (( pad_len <= ${#SPACES} )); then
+                line+="${SPACES:0:pad_len}"
+            else
+                printf -v pad '%*s' "$pad_len" ''
+                line+="$pad"
+            fi
+        fi
+    done
+    ROW_OUT="${line}${CEOL}"
+}
+
+## Adaptive Multi-Column Browser with Cached Rows & Incremental Dirty-Row Updates
+browse_items () {
+    local kind="$1" title prompt_label
+    local -n _nr_files _nr_names _nr_low
+    if [[ "$kind" == "colors" ]]; then
+        ensure_colors_loaded
+        title="Colors"; prompt_label="Color Scheme"
+        _nr_files=color_schemes; _nr_names=color_names; _nr_low=color_names_low
+    else
+        ensure_fonts_loaded
+        title="Fonts"; prompt_label="Font"
+        _nr_files=fonts_list; _nr_names=font_names; _nr_low=font_names_low
+    fi
+
+    local total=${#_nr_files[@]}
     if (( total == 0 )); then
         MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${RED}No ${title,,} found in directory.${RESET}"
         return
     fi
 
-    local idx_w=${#total}
-    local spaces="                                                                "
-    local view_indices=()
-    local i r c pos n cols rows max_len cell_w gap=2 avail has_next
-    local item_idx name file_val num_str pad pad_len entry_len
-    local buf header_text active_label tip_text query cmd
+    local idx_w=${#total} gap=2 filter="" status_msg=""
+    local cache_valid=0 cached_filter="" cached_term_cols=0
+    local -a view_indices=() grid_rows=()
+    local -A pos_in_view=()
+    local n=0 cols=1 rows=0 max_len=0 cell_w=0
+    local prev_active="" active_file="" active_label=""
+    local i r avail buf header_text tip_text query cmd skip_redraw=0 use_inplace=0
+    local ROW_OUT="" PREVIEW_STATUS=""
+
+    if [[ "$kind" == "colors" ]]; then
+        tip_text="    ${DIM}num/name apply · text filter · v preview · n/p cycle · r rand · u undo · b back · q quit${RESET}${CEOL}"
+    else
+        tip_text="    ${DIM}num/name apply · text filter · v preview · n/p cycle · u undo · b back · q quit${RESET}${CEOL}"
+    fi
 
     while true; do
-        if [[ "$kind" == "colors" ]]; then
-            active_file="$active_color"
-        else
-            active_file="$active_font"
-        fi
-        active_label="${active_file%.*}"
-        [[ -n "$active_label" ]] || active_label="default"
+        if [[ "$kind" == "colors" ]]; then active_file="$active_color"; else active_file="$active_font"; fi
 
-        # Build visible index list
-        view_indices=()
-        max_len=0
-        if [[ -z "$filter" ]]; then
-            for (( i = 0; i < total; i++ )); do
-                view_indices+=("$i")
-                if [[ "$kind" == "colors" ]]; then
-                    name="${color_names[i]}"
+        if (( ! skip_redraw )); then
+            get_term_size
+            if (( ! cache_valid || cached_term_cols != TERM_COLS )) || [[ "$cached_filter" != "$filter" ]]; then
+                view_indices=(); pos_in_view=(); max_len=0
+                if [[ -z "$filter" ]]; then
+                    for (( i = 0; i < total; i++ )); do
+                        view_indices+=("$i")
+                        pos_in_view["${_nr_files[i]}"]=$i
+                        (( ${#_nr_names[i]} > max_len )) && max_len=${#_nr_names[i]}
+                    done
                 else
-                    name="${font_names[i]}"
+                    ensure_names_low "$kind"
+                    local f_low="${filter,,}" vi=0
+                    for (( i = 0; i < total; i++ )); do
+                        if [[ "${_nr_low[i]}" == *"$f_low"* ]]; then
+                            view_indices+=("$i")
+                            pos_in_view["${_nr_files[i]}"]=$vi
+                            (( ${#_nr_names[i]} > max_len )) && max_len=${#_nr_names[i]}
+                            (( ++vi ))
+                        fi
+                    done
                 fi
-                (( ${#name} > max_len )) && max_len=${#name}
-            done
-        else
-            local f_low="${filter,,}"
-            for (( i = 0; i < total; i++ )); do
-                if [[ "$kind" == "colors" ]]; then
-                    name="${color_names[i]}"
-                else
-                    name="${font_names[i]}"
+                n=${#view_indices[@]}
+                cell_w=$(( idx_w + max_len + 4 ))
+                avail=$(( TERM_COLS - 4 ))
+                if (( avail >= cell_w * 3 + gap * 2 )); then cols=3
+                elif (( avail >= cell_w * 2 + gap )); then cols=2
+                else cols=1; fi
+                (( n > 0 && cols > n )) && cols=$n
+                rows=$(( (n + cols - 1) / cols ))
+
+                grid_rows=()
+                for (( r = 0; r < rows; r++ )); do
+                    _render_grid_row "$r" "$rows" "$cols" "$n" "$idx_w" "$cell_w" "$gap" "$active_file" \
+                        "${!_nr_files}" "${!_nr_names}" view_indices
+                    grid_rows[r]="$ROW_OUT"
+                done
+                cache_valid=1; cached_filter="$filter"; cached_term_cols=$TERM_COLS
+                prev_active="$active_file"
+                # Full clear on layout change to avoid scrollback residue
+                use_inplace=0
+            elif [[ "$active_file" != "$prev_active" ]]; then
+                # Patch ONLY the 1-2 rows whose active '*' marker changed!
+                local old_p=-1 new_p=-1 old_r=-1 new_r=-1
+                [[ -n "$prev_active" ]] && old_p="${pos_in_view["$prev_active"]:--1}"
+                [[ -n "$active_file" ]] && new_p="${pos_in_view["$active_file"]:--1}"
+                (( old_p >= 0 )) && old_r=$(( old_p % rows ))
+                (( new_p >= 0 )) && new_r=$(( new_p % rows ))
+                if (( old_r >= 0 )); then
+                    _render_grid_row "$old_r" "$rows" "$cols" "$n" "$idx_w" "$cell_w" "$gap" "$active_file" \
+                        "${!_nr_files}" "${!_nr_names}" view_indices
+                    grid_rows[old_r]="$ROW_OUT"
                 fi
-                if [[ "${name,,}" == *"$f_low"* ]]; then
-                    view_indices+=("$i")
-                    (( ${#name} > max_len )) && max_len=${#name}
+                if (( new_r >= 0 && new_r != old_r )); then
+                    _render_grid_row "$new_r" "$rows" "$cols" "$n" "$idx_w" "$cell_w" "$gap" "$active_file" \
+                        "${!_nr_files}" "${!_nr_names}" view_indices
+                    grid_rows[new_r]="$ROW_OUT"
                 fi
-            done
+                prev_active="$active_file"
+                (( rows + 14 <= TERM_LINES )) && use_inplace=1 || use_inplace=0
+            else
+                (( rows + 14 <= TERM_LINES )) && use_inplace=1 || use_inplace=0
+            fi
+
+            active_label="${active_file%.*}"
+            [[ -n "$active_label" ]] || active_label="default"
+
+            if (( use_inplace )); then
+                buf="${HIDE_CUR}${HOME_CUR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+            else
+                buf="${HIDE_CUR}${CLEAR_SCR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+            fi
+            if [[ -n "$filter" ]]; then
+                header_text="    ${BLUE}[${RED}*${BLUE}] ${GREEN}${BOLD}${title}${RESET} ${DIM}(${n}/${total} matching '${filter}')${RESET}  ${BLUE}│${RESET}  ${DIM}active:${RESET} ${CYAN}${active_label}${RESET}${CEOL}"
+            else
+                header_text="    ${BLUE}[${RED}*${BLUE}] ${GREEN}${BOLD}${title}${RESET} ${DIM}(${total})${RESET}  ${BLUE}│${RESET}  ${DIM}active:${RESET} ${CYAN}${active_label}${RESET}${CEOL}"
+            fi
+            buf+="${header_text}"$'\n'"${CEOL}"$'\n'
+
+            local _ifs="$IFS"; IFS=$'\n'
+            buf+="${grid_rows[*]}"$'\n'
+            IFS="$_ifs"
+
+            buf+="${CEOL}"$'\n'"${tip_text}"$'\n'
+            if [[ -n "$status_msg" ]]; then
+                buf+="${status_msg}${CEOL}"$'\n'
+                status_msg=""
+            fi
+            buf+="${CBELOW}${SHOW_CUR}"
+            printf '%s' "$buf"
         fi
-
-        n=${#view_indices[@]}
-        get_term_cols
-
-        # Cell format: "[NN] <name><marker>" -> width = 1 + idx_w + 2 + max_len + 1
-        cell_w=$(( idx_w + max_len + 4 ))
-        avail=$(( TERM_COLS - 4 ))
-        if (( avail >= cell_w * 3 + gap * 2 )); then
-            cols=3
-        elif (( avail >= cell_w * 2 + gap )); then
-            cols=2
-        else
-            cols=1
-        fi
-        (( n > 0 && cols > n )) && cols=$n
-        rows=$(( (n + cols - 1) / cols ))
-
-        # Build entire frame into one string for flicker-free single write
-        buf="${HIDE_CURSOR}${CLEAR_SCREEN}${BANNER_TEXT}"$'\n\n'
-        if [[ -n "$filter" ]]; then
-            header_text="    ${BLUE}[${RED}*${BLUE}] ${GREEN}${BOLD}${title}${RESET} ${DIM}(${n}/${total} matching '${filter}')${RESET}  ${BLUE}│${RESET}  ${DIM}active:${RESET} ${CYAN}${active_label}${RESET}"
-        else
-            header_text="    ${BLUE}[${RED}*${BLUE}] ${GREEN}${BOLD}${title}${RESET} ${DIM}(${total})${RESET}  ${BLUE}│${RESET}  ${DIM}active:${RESET} ${CYAN}${active_label}${RESET}"
-        fi
-        buf+="${header_text}"$'\n\n'
-
-        for (( r = 0; r < rows; r++ )); do
-            buf+="    "
-            for (( c = 0; c < cols; c++ )); do
-                pos=$(( c * rows + r ))
-                (( pos < n )) || continue
-                item_idx="${view_indices[pos]}"
-                if [[ "$kind" == "colors" ]]; then
-                    name="${color_names[item_idx]}"
-                    file_val="${color_schemes[item_idx]}"
-                else
-                    name="${font_names[item_idx]}"
-                    file_val="${fonts_list[item_idx]}"
-                fi
-
-                has_next=0
-                (( c + 1 < cols && pos + rows < n )) && has_next=1
-
-                printf -v num_str "%${idx_w}d" "$(( item_idx + 1 ))"
-                if [[ "$file_val" == "$active_file" ]]; then
-                    buf+="${GREEN}${BOLD}[${num_str}] ${name}*${RESET}"
-                elif (( has_next )); then
-                    buf+="${BLUE}[${ORANGE}${num_str}${BLUE}] ${ORANGE}${name} ${RESET}"
-                else
-                    buf+="${BLUE}[${ORANGE}${num_str}${BLUE}] ${ORANGE}${name}${RESET}"
-                fi
-
-                if (( has_next )); then
-                    entry_len=$(( idx_w + ${#name} + 4 ))
-                    pad_len=$(( cell_w - entry_len + gap ))
-                    if (( pad_len <= ${#spaces} )); then
-                        buf+="${spaces:0:pad_len}"
-                    else
-                        printf -v pad '%*s' "$pad_len" ''
-                        buf+="$pad"
-                    fi
-                fi
-            done
-            buf+=$'\n'
-        done
-
-        if [[ "$kind" == "colors" ]]; then
-            tip_text="    ${DIM}number/name apply · text filter · n/p cycle · r random · b back · q quit${RESET}"
-        else
-            tip_text="    ${DIM}number/name apply · text filter · n/p cycle · b back · q quit${RESET}"
-        fi
-        buf+=$'\n'"${tip_text}"$'\n'
-
-        if [[ -n "$status_msg" ]]; then
-            buf+="${status_msg}"$'\n'
-            status_msg=""
-        fi
-        buf+="${SHOW_CURSOR}"
-        printf '%s' "$buf"
+        skip_redraw=0
 
         if ! read_line "    ${BLUE}[${RED}Select ${prompt_label} (1-${total})${BLUE}]: ${GREEN}"; then
             exit 0
         fi
-        query="$READ_RESULT"
-        cmd="${query,,}"
+        query="$READ_RESULT"; cmd="${query,,}"
 
-        # Empty input clears active filter; otherwise no-op (safe for Enter muscle memory)
+        # Empty input: clear active filter, or re-prompt in-place with ZERO redraw cost!
         if [[ -z "$query" ]]; then
-            [[ -n "$filter" ]] && filter=""
+            if [[ -n "$filter" ]]; then
+                filter=""
+            else
+                (( IS_TTY_OUT )) && printf '\033[A\r\033[2K'
+                skip_redraw=1
+            fi
             continue
         fi
 
         case "$cmd" in
-            0|b|back)
-                return
-                ;;
+            0|b|back) return ;;
             q|quit)
                 printf '\n    %s[%s*%s] %sBye Bye, Have A Nice Day!%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET"
-                exit 0
-                ;;
+                exit 0 ;;
             '*'|/|all)
-                filter=""
-                continue
-                ;;
-            n|next|p|prev)
-                if (( n == 0 )); then
-                    continue
-                fi
-                local cur_pos=-1 next_pos target_idx rc=0
-                for (( i = 0; i < n; i++ )); do
-                    item_idx="${view_indices[i]}"
-                    if [[ "$kind" == "colors" && "${color_schemes[item_idx]}" == "$active_file" ]] || \
-                       [[ "$kind" == "fonts" && "${fonts_list[item_idx]}" == "$active_file" ]]; then
-                        cur_pos=$i
-                        break
+                if [[ -n "$filter" ]]; then filter=""; else skip_redraw=1; fi
+                continue ;;
+            v|live|preview)
+                PREVIEW_STATUS=""
+                live_preview "$kind" "$filter" "${view_indices[@]}"
+                status_msg="$PREVIEW_STATUS"
+                cache_valid=0
+                continue ;;
+            u|undo)
+                local rc=0
+                if [[ "$kind" == "colors" ]]; then
+                    undo_color || rc=$?
+                    if (( rc == 4 )); then
+                        status_msg="    ${BLUE}[${RED}!${BLUE}] ${ORANGE}Nothing to undo.${RESET}"
+                    else
+                        format_apply_status "previous color" "${active_color%.*}" "$rc"
+                        status_msg="$STATUS_RESULT"
                     fi
-                done
+                else
+                    undo_font || rc=$?
+                    if (( rc == 4 )); then
+                        status_msg="    ${BLUE}[${RED}!${BLUE}] ${ORANGE}Nothing to undo.${RESET}"
+                    else
+                        format_apply_status "previous font" "${active_font%.*}" "$rc"
+                        status_msg="$STATUS_RESULT"
+                    fi
+                fi
+                continue ;;
+            n|next|p|prev)
+                (( n > 0 )) || continue
+                local cur_pos=-1 next_pos target_idx rc=0
+                [[ -n "$active_file" ]] && cur_pos="${pos_in_view["$active_file"]:--1}"
                 if [[ "$cmd" == "n" || "$cmd" == "next" ]]; then
                     next_pos=$(( cur_pos < 0 ? 0 : (cur_pos + 1) % n ))
                 else
@@ -850,35 +1345,29 @@ browse_items () {
                 fi
                 target_idx="${view_indices[next_pos]}"
                 if [[ "$kind" == "colors" ]]; then
-                    set_color_by_index "$target_idx" 1 1 || rc=$?
-                    format_apply_status "color" "${color_names[target_idx]}" "$rc"
+                    set_color_by_index "$target_idx" 1 1 1 || rc=$?
+                    format_apply_status "color" "${_nr_names[target_idx]}" "$rc"
                 else
-                    set_font_by_index "$target_idx" 1 || rc=$?
-                    format_apply_status "font" "${font_names[target_idx]}" "$rc"
+                    set_font_by_index "$target_idx" 1 1 || rc=$?
+                    format_apply_status "font" "${_nr_names[target_idx]}" "$rc"
                 fi
                 status_msg="$STATUS_RESULT"
-                continue
-                ;;
+                continue ;;
             r|random)
                 if [[ "$kind" == "colors" ]]; then
                     local rc=0
                     pick_random_color_index
-                    set_color_by_index "$RANDOM_INDEX" 1 1 || rc=$?
+                    set_color_by_index "$RANDOM_INDEX" 1 1 1 || rc=$?
                     format_apply_status "random color" "${color_names[RANDOM_INDEX]}" "$rc"
                     status_msg="$STATUS_RESULT"
                     continue
-                fi
-                ;;
+                fi ;;
         esac
 
         local force_filter=0 search_term="$query" res_rc=0
         if [[ "$search_term" == /* ]]; then
-            force_filter=1
-            search_term="${search_term#/}"
-            if [[ -z "$search_term" ]]; then
-                filter=""
-                continue
-            fi
+            force_filter=1; search_term="${search_term#/}"
+            [[ -z "$search_term" ]] && { filter=""; continue; }
         fi
 
         resolve_item "$kind" "$search_term" "$force_filter" || res_rc=$?
@@ -886,112 +1375,94 @@ browse_items () {
             0)
                 local rc=0
                 if [[ "$kind" == "colors" ]]; then
-                    set_color_by_index "$MATCH_INDEX" 1 1 || rc=$?
+                    set_color_by_index "$MATCH_INDEX" 1 1 1 || rc=$?
                     format_apply_status "color" "${color_names[MATCH_INDEX]}" "$rc"
                 else
-                    set_font_by_index "$MATCH_INDEX" 1 || rc=$?
+                    set_font_by_index "$MATCH_INDEX" 1 1 || rc=$?
                     format_apply_status "font" "${font_names[MATCH_INDEX]}" "$rc"
                 fi
-                status_msg="$STATUS_RESULT"
-                ;;
-            2)
-                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}Please enter a number between 1 and ${total}.${RESET}"
-                ;;
-            3)
-                filter="$search_term"
-                ;;
-            *)
-                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}No ${prompt_label,,} matching '${search_term}'.${RESET}"
-                ;;
+                status_msg="$STATUS_RESULT" ;;
+            2) status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}Please enter a number between 1 and ${total}.${RESET}" ;;
+            3) filter="$search_term" ;;
+            *) status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}No ${prompt_label,,} matching '${search_term}'.${RESET}" ;;
         esac
     done
 }
 
-## Random Style (from main menu)
+## Random Style (main menu)
 random_style () {
+    ensure_colors_loaded
     if (( total_colors == 0 )); then
-        MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${RED}No color schemes available.${RESET}"
-        return
+        MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${RED}No color schemes available.${RESET}"; return
     fi
     local rc=0
     pick_random_color_index
-    set_color_by_index "$RANDOM_INDEX" 1 1 || rc=$?
+    set_color_by_index "$RANDOM_INDEX" 1 1 1 || rc=$?
     format_apply_status "random color" "${color_names[RANDOM_INDEX]}" "$rc"
     MAIN_STATUS="$STATUS_RESULT"
 }
 
-## Import Color Scheme (iterative, safe, temp-file cleaned up)
+## Import Menu (in-place redraws, tab completion, zero temp leaks)
 import_files () {
-    local status_msg="" buf opt rc
-
+    local status_msg="" buf opt rc first=1
     while true; do
-        buf="${HIDE_CURSOR}${CLEAR_SCREEN}${BANNER_TEXT}"$'\n\n'
-        buf+="    ${BLUE}[${RED}L${BLUE}] ${ORANGE}Local File    ${DIM}(Enter path to .properties file)${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}I${BLUE}] ${ORANGE}Internet File ${DIM}(Enter http/https URL)${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}B${BLUE}] ${ORANGE}Back          ${DIM}(Return to main menu)${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}Q${BLUE}] ${ORANGE}Quit${RESET}"$'\n\n'
+        if (( first )); then
+            buf="${HIDE_CUR}${CLEAR_SCR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+            first=0
+        else
+            buf="${HIDE_CUR}${HOME_CUR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+        fi
+        buf+="    ${BLUE}[${RED}L${BLUE}] ${ORANGE}Local File    ${DIM}(Enter path to .properties file)${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}I${BLUE}] ${ORANGE}Internet File ${DIM}(Enter http/https URL)${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}B${BLUE}] ${ORANGE}Back          ${DIM}(Return to main menu)${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}Q${BLUE}] ${ORANGE}Quit${RESET}${CEOL}"$'\n'"${CEOL}"$'\n'
         if [[ -n "$status_msg" ]]; then
-            buf+="${status_msg}"$'\n'
+            buf+="${status_msg}${CEOL}"$'\n'
             status_msg=""
         fi
-        buf+="${SHOW_CURSOR}"
+        buf+="${CBELOW}${SHOW_CUR}"
         printf '%s' "$buf"
 
-        if ! read_key "    ${BLUE}[${RED}Select Option${BLUE}]: ${GREEN}"; then
-            exit 0
-        fi
+        read_key "    ${BLUE}[${RED}Select Option${BLUE}]: ${GREEN}" 1 || exit 0
         opt="${READ_RESULT,,}"
-        [[ -z "$opt" ]] && continue
-
         case "$opt" in
-            l)
-                printf '\n'
-                if ! read_line "    ${BLUE}[${RED}Path to color-scheme (Enter to cancel)${BLUE}]: ${GREEN}"; then
-                    exit 0
-                fi
-                [[ -z "$READ_RESULT" ]] && continue
-                rc=0
-                import_local_file "$READ_RESULT" 1 1 || rc=$?
-                if (( rc != 1 )); then
-                    format_apply_status "imported color" "${active_color%.*}" "$rc"
-                    MAIN_STATUS="$STATUS_RESULT"
-                    return
-                fi
-                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}${IMPORT_ERR:-Import failed.}${RESET}"
-                ;;
-            i)
-                printf '\n'
-                if ! read_line "    ${BLUE}[${RED}Color-scheme URL (Enter to cancel)${BLUE}]: ${GREEN}"; then
-                    exit 0
-                fi
-                [[ -z "$READ_RESULT" ]] && continue
-                printf '    %s[%s*%s] %sDownloading...%s\n' "$BLUE" "$RED" "$BLUE" "$MAGENTA" "$RESET"
-                rc=0
-                import_url_file "$READ_RESULT" 1 1 || rc=$?
-                if (( rc != 1 )); then
-                    format_apply_status "imported color" "${active_color%.*}" "$rc"
-                    MAIN_STATUS="$STATUS_RESULT"
-                    return
-                fi
-                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}${IMPORT_ERR:-Import failed.}${RESET}"
-                ;;
-            b|0)
-                return
-                ;;
+            ""|up|down|left|right|esc_seq) continue ;;
+            esc|b|0) return ;;
             q)
                 printf '\n    %s[%s*%s] %sBye Bye, Have A Nice Day!%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET"
-                exit 0
-                ;;
+                exit 0 ;;
+            l)
+                printf '\n'
+                read_line "    ${BLUE}[${RED}Path to color-scheme (Enter to cancel)${BLUE}]: ${GREEN}" || exit 0
+                [[ -z "$READ_RESULT" ]] && { first=1; continue; }
+                rc=0; import_local_file "$READ_RESULT" 1 1 || rc=$?
+                if (( rc != 1 )); then
+                    format_apply_status "imported color" "${active_color%.*}" "$rc"
+                    MAIN_STATUS="$STATUS_RESULT"; return
+                fi
+                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}${IMPORT_ERR:-Import failed.}${RESET}"
+                first=1 ;;
+            i)
+                printf '\n'
+                read_line "    ${BLUE}[${RED}Color-scheme URL (Enter to cancel)${BLUE}]: ${GREEN}" || exit 0
+                [[ -z "$READ_RESULT" ]] && { first=1; continue; }
+                printf '    %s[%s*%s] %sDownloading...%s\n' "$BLUE" "$RED" "$BLUE" "$MAGENTA" "$RESET"
+                rc=0; import_url_file "$READ_RESULT" 1 1 || rc=$?
+                if (( rc != 1 )); then
+                    format_apply_status "imported color" "${active_color%.*}" "$rc"
+                    MAIN_STATUS="$STATUS_RESULT"; return
+                fi
+                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}${IMPORT_ERR:-Import failed.}${RESET}"
+                first=1 ;;
             *)
-                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}Invalid option, try again.${RESET}"
-                ;;
+                status_msg="    ${BLUE}[${RED}!${BLUE}] ${RED}Invalid option, try again.${RESET}" ;;
         esac
     done
 }
 
-## About Program (space-aligned box for consistent rendering)
+## About Screen (space-aligned 65-column box)
 about_program () {
-    local buf="${HIDE_CURSOR}${CLEAR_SCREEN}${BANNER_TEXT}"$'\n\n'
+    local buf="${HIDE_CUR}${CLEAR_SCR}${BANNER_TEXT}"$'\n\n'
     buf+="${BLUE}    ┌───────────────────────────────────────────────────────────────┐
     │                        ┏━┓┏┓ ┏━┓╻ ╻╺┳╸                        │
     │                        ┣━┫┣┻┓┃ ┃┃ ┃ ┃                         │
@@ -1009,312 +1480,79 @@ about_program () {
     │                                                               │
     │ >>  Tip      :  Run 'termux-style --help' for CLI shortcuts.  │
     │                                                               │
-    └───────────────────────────────────────────────────────────────┘${RESET}"$'\n\n'
-    buf+="${SHOW_CURSOR}"
+    └───────────────────────────────────────────────────────────────┘${RESET}"$'\n\n'"${SHOW_CUR}"
     printf '%s' "$buf"
-
     if (( IS_TTY_IN )); then
-        read_key "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Press ${GREENBG}${BLACK} any key ${DEFAULT_BG}${GREEN} to return to main menu.${RESET} " || exit 0
+        read_key "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Press ${GREENBG}${BLACK} any key ${DEFAULT_BG}${GREEN} to return to main menu.${RESET} " 0 || exit 0
     else
-        read_key "" || exit 0
+        read_key "" 0 || exit 0
     fi
 }
 
-## CLI Usage & Non-Interactive Fast Path
-show_help () {
-    printf '%s\n' \
-        "Usage: termux-style [OPTIONS]" \
-        "" \
-        "Change Termux color schemes and fonts interactively or directly via CLI." \
-        "" \
-        "Options:" \
-        "  -c, --color <name|num>   Apply a color scheme by number, name, or unique substring" \
-        "  -f, --font  <name|num>   Apply a font by number, name, or unique substring" \
-        "  -r, --random             Apply a random color scheme" \
-        "  -i, --import <path|url>  Import a color scheme from a local file or http(s) URL" \
-        "  -l, --list [type]        List available assets: colors, fonts, or all (default)" \
-        "  -s, --status             Show currently active color scheme and font" \
-        "  -h, --help               Show this help message" \
-        "" \
-        "Examples:" \
-        "  termux-style -c dracula -f FiraCode" \
-        "  termux-style --random" \
-        "  termux-style --list colors | grep dark"
-}
-
-cli_list () {
-    local target="${1:-all}"
-    local target_low="${target,,}"
-    local i marker
-
-    if [[ "$target_low" != "all" && "$target_low" != "colors" && "$target_low" != "fonts" ]]; then
-        printf 'Unknown list target: %s (expected colors, fonts, or all)\n' "$target" >&2
-        return 1
-    fi
-
-    if [[ "$target_low" == "all" || "$target_low" == "colors" ]]; then
-        (( IS_TTY_OUT )) && printf '%sColors (%d):%s\n' "$BOLD$GREEN" "$total_colors" "$RESET"
-        for (( i = 0; i < total_colors; i++ )); do
-            if (( IS_TTY_OUT )); then
-                marker=""
-                [[ "${color_schemes[i]}" == "$active_color" ]] && marker=" ${GREEN}*${RESET}"
-                printf '  %s[%2d]%s %s%s\n' "$BLUE" "$(( i + 1 ))" "$RESET" "${color_names[i]}" "$marker"
-            else
-                printf '%s\n' "${color_names[i]}"
-            fi
-        done
-    fi
-
-    if [[ "$target_low" == "all" ]] && (( IS_TTY_OUT )); then
-        printf '\n'
-    fi
-
-    if [[ "$target_low" == "all" || "$target_low" == "fonts" ]]; then
-        (( IS_TTY_OUT )) && printf '%sFonts (%d):%s\n' "$BOLD$GREEN" "$total_fonts" "$RESET"
-        for (( i = 0; i < total_fonts; i++ )); do
-            if (( IS_TTY_OUT )); then
-                marker=""
-                [[ "${fonts_list[i]}" == "$active_font" ]] && marker=" ${GREEN}*${RESET}"
-                printf '  %s[%2d]%s %s%s\n' "$BLUE" "$(( i + 1 ))" "$RESET" "${font_names[i]}" "$marker"
-            else
-                printf '%s\n' "${font_names[i]}"
-            fi
-        done
-    fi
-}
-
-cli_main () {
-    local opt_color="" opt_font="" opt_import="" opt_random=0 opt_status=0 opt_list=""
-    local need_reload=0
-
-    while (( $# > 0 )); do
-        case "$1" in
-            -h|--help)
-                show_help
-                return 0
-                ;;
-            -c|--color)
-                (( $# >= 2 )) || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }
-                opt_color="$2"; shift 2
-                ;;
-            --color=*)
-                opt_color="${1#*=}"; shift
-                ;;
-            -f|--font)
-                (( $# >= 2 )) || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }
-                opt_font="$2"; shift 2
-                ;;
-            --font=*)
-                opt_font="${1#*=}"; shift
-                ;;
-            -r|--random)
-                opt_random=1; shift
-                ;;
-            -i|--import)
-                (( $# >= 2 )) || { printf 'Missing argument for %s\n' "$1" >&2; return 1; }
-                opt_import="$2"; shift 2
-                ;;
-            --import=*)
-                opt_import="${1#*=}"; shift
-                ;;
-            -l|--list)
-                if (( $# >= 2 )) && [[ "$2" != -* ]]; then
-                    opt_list="$2"; shift 2
-                else
-                    opt_list="all"; shift
-                fi
-                ;;
-            --list=*)
-                opt_list="${1#*=}"; shift
-                ;;
-            -s|--status)
-                opt_status=1; shift
-                ;;
-            *)
-                printf 'Unknown option: %s (try --help)\n' "$1" >&2
-                return 1
-                ;;
-        esac
-    done
-
-    local color_ops=0
-    [[ -n "$opt_color" ]] && (( ++color_ops ))
-    (( opt_random )) && (( ++color_ops ))
-    [[ -n "$opt_import" ]] && (( ++color_ops ))
-    if (( color_ops > 1 )); then
-        printf 'Cannot combine --color, --random, and --import in the same command.\n' >&2
-        return 1
-    fi
-
-    load_assets
-    load_current_state
-
-    if [[ -n "$opt_list" ]]; then
-        cli_list "$opt_list" || return 1
-    fi
-
-    if [[ -n "$opt_color" ]]; then
-        local rc=0
-        resolve_item colors "$opt_color" 0 || rc=$?
-        case "$rc" in
-            0)
-                set_color_by_index "$MATCH_INDEX" 0 0 || { printf 'Failed to apply color scheme.\n' >&2; return 1; }
-                printf '%sApplied color:%s %s\n' "$GREEN" "$RESET" "${color_names[MATCH_INDEX]}"
-                need_reload=1
-                ;;
-            2)
-                printf 'Color index out of range (1-%d): %s\n' "$total_colors" "$opt_color" >&2
-                return 1
-                ;;
-            3)
-                printf 'Ambiguous color "%s". Matches:\n' "$opt_color" >&2
-                local m
-                for m in "${MATCH_LIST[@]}"; do
-                    printf '  [%d] %s\n' "$(( m + 1 ))" "${color_names[m]}" >&2
-                done
-                return 1
-                ;;
-            4)
-                printf 'No color schemes found in %s\n' "$COLORS_DIR" >&2
-                return 1
-                ;;
-            *)
-                printf 'Color scheme not found: %s\n' "$opt_color" >&2
-                return 1
-                ;;
-        esac
-    elif (( opt_random )); then
-        if ! pick_random_color_index; then
-            printf 'No color schemes found in %s\n' "$COLORS_DIR" >&2
-            return 1
-        fi
-        set_color_by_index "$RANDOM_INDEX" 0 0 || { printf 'Failed to apply random color scheme.\n' >&2; return 1; }
-        printf '%sApplied random color:%s %s\n' "$GREEN" "$RESET" "${color_names[RANDOM_INDEX]}"
-        need_reload=1
-    elif [[ -n "$opt_import" ]]; then
-        local irc=0
-        if [[ "$opt_import" =~ ^https?:// ]]; then
-            import_url_file "$opt_import" 0 0 || irc=$?
-        else
-            import_local_file "$opt_import" 0 0 || irc=$?
-        fi
-        if (( irc != 0 )); then
-            printf '%s\n' "${IMPORT_ERR:-Import failed.}" >&2
-            return 1
-        fi
-        printf '%sImported color:%s %s\n' "$GREEN" "$RESET" "${active_color%.*}"
-        need_reload=1
-    fi
-
-    if [[ -n "$opt_font" ]]; then
-        local rc=0
-        resolve_item fonts "$opt_font" 0 || rc=$?
-        case "$rc" in
-            0)
-                set_font_by_index "$MATCH_INDEX" 0 || { printf 'Failed to apply font.\n' >&2; return 1; }
-                printf '%sApplied font:%s %s\n' "$GREEN" "$RESET" "${font_names[MATCH_INDEX]}"
-                need_reload=1
-                ;;
-            2)
-                printf 'Font index out of range (1-%d): %s\n' "$total_fonts" "$opt_font" >&2
-                return 1
-                ;;
-            3)
-                printf 'Ambiguous font "%s". Matches:\n' "$opt_font" >&2
-                local m
-                for m in "${MATCH_LIST[@]}"; do
-                    printf '  [%d] %s\n' "$(( m + 1 ))" "${font_names[m]}" >&2
-                done
-                return 1
-                ;;
-            4)
-                printf 'No fonts found in %s\n' "$FONTS_DIR" >&2
-                return 1
-                ;;
-            *)
-                printf 'Font not found: %s\n' "$opt_font" >&2
-                return 1
-                ;;
-        esac
-    fi
-
-    # Single reload even when changing both color and font
-    if (( need_reload )); then
-        local rrc=0
-        trigger_reload 0 || rrc=$?
-        if (( rrc == 1 )); then
-            printf 'Warning: settings saved, but Termux reload failed.\n' >&2
-        fi
-    fi
-
-    if (( opt_status )); then
-        local sc="${active_color%.*}"
-        local sf="${active_font%.*}"
-        printf 'Color: %s\nFont:  %s\n' "${sc:-default}" "${sf:-default}"
-    fi
-    return 0
-}
-
-## Interactive Main Menu
+## Interactive Main Menu (zero-flash in-place redraws on same-screen updates)
 interactive_main () {
-    load_assets
+    ensure_colors_loaded
+    ensure_fonts_loaded
     load_current_state
     detect_reload_cmd
 
     MAIN_STATUS=""
-    local c_label f_label buf choice
+    local c_label f_label buf choice full_clear=1 rc
 
     while true; do
-        if [[ -n "$active_color" ]]; then
-            c_label="${CYAN}${active_color%.*}${GREEN}"
-        else
-            c_label="${DIM}default${RESET}${GREEN}"
-        fi
-        if [[ -n "$active_font" ]]; then
-            f_label="${CYAN}${active_font%.*}${GREEN}"
-        else
-            f_label="${DIM}default${RESET}${GREEN}"
-        fi
+        if [[ -n "$active_color" ]]; then c_label="${CYAN}${active_color%.*}${GREEN}"
+        else c_label="${DIM}default${RESET}${GREEN}"; fi
+        if [[ -n "$active_font" ]]; then f_label="${CYAN}${active_font%.*}${GREEN}"
+        else f_label="${DIM}default${RESET}${GREEN}"; fi
 
-        buf="${HIDE_CURSOR}${CLEAR_SCREEN}${BANNER_TEXT}"$'\n\n'
-        buf+="    ${BLUE}[${RED}C${BLUE}] ${GREEN}Colors (${total_colors}) (${c_label})${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}F${BLUE}] ${GREEN}Fonts (${total_fonts}) (${f_label})${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}R${BLUE}] ${GREEN}Random${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}I${BLUE}] ${GREEN}Import${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}A${BLUE}] ${GREEN}About${RESET}"$'\n'
-        buf+="    ${BLUE}[${RED}Q${BLUE}] ${GREEN}Quit${RESET}"$'\n\n'
+        if (( full_clear )); then
+            buf="${HIDE_CUR}${CLEAR_SCR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+            full_clear=0
+        else
+            buf="${HIDE_CUR}${HOME_CUR}${BANNER_TEXT}"$'\n'"${CEOL}"$'\n'
+        fi
+        buf+="    ${BLUE}[${RED}C${BLUE}] ${GREEN}Colors (${total_colors}) (${c_label})${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}F${BLUE}] ${GREEN}Fonts (${total_fonts}) (${f_label})${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}R${BLUE}] ${GREEN}Random${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}I${BLUE}] ${GREEN}Import${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}A${BLUE}] ${GREEN}About${RESET}${CEOL}"$'\n'
+        buf+="    ${BLUE}[${RED}Q${BLUE}] ${GREEN}Quit${RESET}${CEOL}"$'\n'"${CEOL}"$'\n'
+        if (( ${#color_history[@]} > 0 )); then
+            buf+="    ${DIM}Tip: press u to undo last color change${RESET}${CEOL}"$'\n'
+        fi
         if [[ -n "$MAIN_STATUS" ]]; then
-            buf+="${MAIN_STATUS}"$'\n'
+            buf+="${MAIN_STATUS}${CEOL}"$'\n'
             MAIN_STATUS=""
         fi
-        buf+="${SHOW_CURSOR}"
+        buf+="${CBELOW}${SHOW_CUR}"
         printf '%s' "$buf"
 
-        if ! read_key "    ${BLUE}[${RED}Select Option${BLUE}]: ${GREEN}"; then
-            break
-        fi
+        read_key "    ${BLUE}[${RED}Select Option${BLUE}]: ${GREEN}" 1 || break
         choice="${READ_RESULT,,}"
-        [[ -z "$choice" ]] && continue
-
         case "$choice" in
-            c) browse_items colors ;;
-            f) browse_items fonts ;;
+            ""|up|down|left|right|esc|esc_seq) continue ;;
+            c) browse_items colors; full_clear=1 ;;
+            f) browse_items fonts;  full_clear=1 ;;
             r) random_style ;;
-            i) import_files ;;
-            a) about_program ;;
+            u)
+                rc=0; undo_color || rc=$?
+                if (( rc == 4 )); then
+                    MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${ORANGE}Nothing to undo.${RESET}"
+                else
+                    format_apply_status "previous color" "${active_color%.*}" "$rc"
+                    MAIN_STATUS="$STATUS_RESULT"
+                fi ;;
+            i) import_files;  full_clear=1 ;;
+            a) about_program; full_clear=1 ;;
             q)
                 printf '\n    %s[%s*%s] %sBye Bye, Have A Nice Day!%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET"
-                exit 0
-                ;;
+                exit 0 ;;
             *)
-                MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${RED}Invalid option, try again.${RESET}"
-                ;;
+                MAIN_STATUS="    ${BLUE}[${RED}!${BLUE}] ${RED}Invalid option, try again.${RESET}" ;;
         esac
     done
 }
 
-if (( $# > 0 )); then
-    cli_main "$@"
-else
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     interactive_main
 fi

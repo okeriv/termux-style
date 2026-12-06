@@ -87,7 +87,8 @@ prerequisite () {
 
     if command -v pkg >/dev/null 2>&1; then
         printf '\n    %s[%s*%s] %sInstalling curl (for URL imports)...%s\n\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$CYAN"
-        pkg update -y && pkg install -y curl
+        # Termux's `pkg install` updates repository metadata automatically when stale
+        pkg install -y curl || { pkg update -y && pkg install -y curl; }
         if command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1; then
             printf '\n    %s[%s*%s] %sDependencies were successfully installed!%s\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$RESET"
             return 0
@@ -123,16 +124,22 @@ install_tstyle () {
 
     # Copy all files in a single command
     printf '    %s[%s*%s] %sCopying files into %s%s%s...%s\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$GREEN" "$SHARE_DIR" "$ORANGE" "$RESET"
-    mkdir -p -- "$PREFIX/bin" "$SHARE_DIR"
-    cp -r -- "$DIR/colors" "$DIR/fonts" "$DIR/tstyle" "$SHARE_DIR/"
-    chmod +x -- "$SHARE_DIR/tstyle"
+    if ! mkdir -p -- "$PREFIX/bin" "$SHARE_DIR" || \
+       ! cp -r -- "$DIR/colors" "$DIR/fonts" "$DIR/tstyle" "$SHARE_DIR/" || \
+       ! chmod +x -- "$SHARE_DIR/tstyle"; then
+        printf '\n    %s[%s!%s] %sError occurred while copying files.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+        exit 1
+    fi
 
     # Fix shebang automatically if installed into a non-default Termux prefix
     if [[ "$PREFIX" != "/data/data/com.termux/files/usr" ]] && command -v termux-fix-shebang >/dev/null 2>&1; then
         termux-fix-shebang "$SHARE_DIR/tstyle" >/dev/null 2>&1 || true
     fi
 
-    ln -sfn -- "$SHARE_DIR/tstyle" "$BIN_LINK"
+    ln -sfn -- "$SHARE_DIR/tstyle" "$BIN_LINK" || {
+        printf '\n    %s[%s!%s] %sError occurred while creating symlink.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+        exit 1
+    }
 
     # Verify installation
     if [[ -L "$BIN_LINK" && -x "$SHARE_DIR/tstyle" && -d "$SHARE_DIR/colors" && -d "$SHARE_DIR/fonts" ]]; then
@@ -160,11 +167,19 @@ main () {
         local reply=""
         if (( IS_TTY_IN )); then
             printf '    %s[%s?%s] %sDo you want to re-install it? (y/n): %s' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$GREEN"
-            IFS= read -r -n 1 reply || exit 0
+            IFS= read -rsn 1 reply || exit 0
+            if [[ "$reply" == $'\033' ]]; then
+                IFS= read -rsn 4 -t 0.03 _seq || true
+                reply=""
+            elif [[ -n "$reply" ]]; then
+                printf '%s' "$reply"
+            fi
             printf '\n\n'
         else
             IFS= read -r reply || exit 0
             reply="${reply%$'\r'}"
+            reply="${reply#"${reply%%[![:space:]]*}"}"
+            reply="${reply%"${reply##*[![:space:]]}"}"
         fi
         case "${reply,,}" in
             y|yes) install_tstyle ;;

@@ -74,9 +74,10 @@ $ termux-style
 
 + 91 popular color-schemes.
 + 20 powerline patched fonts.
-+ Instant, flicker-free adaptive multi-column browsing with live 16-color palette bar.
-+ Interactive quick filtering, next/previous cycling (`n`/`p`), random switching (`r`), and back navigation (`b`/`0`) without exiting.
-+ Instant live OSC color preview on Termux and direct CLI options for scripting.
++ Instant, zero-flash adaptive multi-column browsing with live 16-color palette bar and incremental redraws.
++ Single-key **live preview mode** (`v`) with arrow keys, syntax/font sample card, and `Esc` to revert.
++ Interactive quick filtering, next/previous cycling (`n`/`p`), random switching (`r`), undo history (`u`), and back navigation (`b`/`0`) without exiting.
++ Instant live OSC color preview on Termux (zero-fork theme switching) and direct CLI options for scripting.
 + Import color-schemes from *local file* (with tab completion) or *file URL* (`curl`/`wget`) with format validation.
 + Set colors and fonts in place.
 
@@ -84,6 +85,7 @@ $ termux-style
 
 ```bash
 termux-style -c dracula -f FiraCode   # Apply color scheme & font in a single reload
+termux-style -c next                  # Cycle to next/prev color or font (next|prev)
 termux-style --random                 # Apply a random color scheme
 termux-style --import <path|url>      # Import from local file or http(s) URL
 termux-style --list [colors|fonts]    # List available schemes and/or fonts
