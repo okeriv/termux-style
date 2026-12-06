@@ -60,8 +60,8 @@ $ termux-style
     └──────────────────────────────────────────────────┘
     [*] By- Aditya Shakya // adi1090x
 
-    [C] Colors (91)
-    [F] Fonts (20)
+    [C] Colors (181)
+    [F] Fonts (50)
     [R] Random
     [V] Live Preview
     [I] Import
@@ -73,8 +73,8 @@ $ termux-style
 
 ### Features
 
-+ 91 popular color-schemes.
-+ 20 powerline patched fonts.
++ **181 color-schemes** (dark & light), including Catppuccin, Rosé Pine, Tokyo Night, Kanagawa, Everforest, Nightfox, GitHub, Atom One, Ayu, Monokai Pro, Gruvbox Material, Flexoki, Modus, Iceberg, Melange, Oxocarbon, Vesper, Poimandres, Sonokai, Synthwave, Dracula, Nord, Solarized, and the Base16 suite.
++ **50 monospace fonts**, including Powerline / Nerd Font v3 patched fonts (JetBrainsMono, CascadiaCode, FiraCode, VictorMono, IBM-Plex-Mono, Hack, Iosevka, Meslo, Mononoki, Agave, SpaceMono, Lilex, Cousine, Terminus, 3270, ShareTechMono, BigBlueTerm, ProggyClean, etc.) and modern coding fonts (GeistMono, 0xProto, IntelOneMono, MartianMono, Monaspace Neon/Argon/Xenon/Radon/Krypton, ComicMono, DM-Mono, FragmentMono, B612Mono, etc.).
 + Instant, tear-free adaptive multi-column browsing with live 16-color palette bar, surgical ANSI row patching, and DEC 2026 synchronized frames.
 + Single-key **live preview mode** (`[V]` from the main menu or `v` inside any list) with arrow keys, syntax/font sample card, zero-disk OSC scrubbing on Termux (writes & reloads once on `Enter`), and `Esc` to revert.
 + Multi-token quick filtering (e.g. `base dark`, `gruv dark`), next/previous cycling (`n`/`p`), random switching (`r`), undo history (`u`), and back navigation (`b`/`0`) without exiting.
