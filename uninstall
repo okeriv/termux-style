@@ -7,67 +7,74 @@
 
 ## termux-style uninstall script
 
-## ANSI Colors (FG & BG)
-RED="$(printf '\033[31m')"  GREEN="$(printf '\033[32m')"  ORANGE="$(printf '\033[33m')"  BLUE="$(printf '\033[34m')"
-MAGENTA="$(printf '\033[35m')"  CYAN="$(printf '\033[36m')"  WHITE="$(printf '\033[37m')" BLACK="$(printf '\033[30m')"
-REDBG="$(printf '\033[41m')"  GREENBG="$(printf '\033[42m')"  ORANGEBG="$(printf '\033[43m')"  BLUEBG="$(printf '\033[44m')"
-MAGENTABG="$(printf '\033[45m')"  CYANBG="$(printf '\033[46m')"  WHITEBG="$(printf '\033[47m')" BLACKBG="$(printf '\033[40m')"
-DEFAULT_FG="$(printf '\033[39m')"  DEFAULT_BG="$(printf '\033[49m')"
+## ANSI Colors (zero-fork ANSI-C literals)
+IS_TTY_OUT=0
+[[ -t 1 ]] && IS_TTY_OUT=1
 
-## Directories
-PREFIX='/data/data/com.termux/files/usr'
+if (( IS_TTY_OUT )) && [[ -z "${NO_COLOR:-}" ]]; then
+    RED=$'\033[31m'     GREEN=$'\033[32m'   ORANGE=$'\033[33m'  BLUE=$'\033[34m'
+    MAGENTA=$'\033[35m' RESET=$'\033[0m'
+    CLEAR_SCREEN=$'\033[H\033[2J'
+else
+    RED='' GREEN='' ORANGE='' BLUE='' MAGENTA='' RESET='' CLEAR_SCREEN=''
+fi
+
+## Directories (respect Termux $PREFIX)
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+SHARE_DIR="$PREFIX/share/termux-style"
+BIN_LINK="$PREFIX/bin/termux-style"
 
 ## Banner
 banner () {
-    clear
-    echo "
+    printf '%s\n' "${CLEAR_SCREEN}
     ${BLUE}┌──────────────────────────────────────────────────┐
     ${BLUE}│${RED}░▀█▀░█▀▀░█▀▄░█▄█░█░█░█░█${ORANGE}░░░░░${GREEN}█▀▀░▀█▀░█░█░█░░░█▀▀░░${BLUE}│
     ${BLUE}│${RED}░░█░░█▀▀░█▀▄░█░█░█░█░▄▀▄${ORANGE}░▄▄▄${RED}░${GREEN}▀▀█░░█░░░█░░█░░░█▀▀░░${BLUE}│
     ${BLUE}│${RED}░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀${ORANGE}░░░░░${GREEN}▀▀▀░░▀░░░▀░░▀▀▀░▀▀▀░░${BLUE}│
     ${BLUE}└──────────────────────────────────────────────────┘
-    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x"
+    ${BLUE}[${RED}*${BLUE}] ${ORANGE}By- Aditya Shakya ${RED}//${ORANGE} adi1090x${RESET}"
+}
+
+## Reset terminal colors
+reset_color () {
+    (( IS_TTY_OUT )) && printf '%s' "$RESET"
 }
 
 ## Script Termination
 exit_on_signal_SIGINT () {
-    { printf "\n\n%s\n" "    ${BLUE}[${RED}*${BLUE}] ${RED}Script interrupted." 2>&1; echo; reset_color; }
-    exit 0
+    reset_color
+    printf '\n\n    %s[%s*%s] %sScript interrupted.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+    exit 130
 }
 
 exit_on_signal_SIGTERM () {
-    { printf "\n\n%s\n" "    ${BLUE}[${RED}*${BLUE}] ${RED}Script terminated." 2>&1; echo; reset_color; }
-    exit 0
+    reset_color
+    printf '\n\n    %s[%s*%s] %sScript terminated.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+    exit 143
 }
 
+trap reset_color EXIT
 trap exit_on_signal_SIGINT SIGINT
 trap exit_on_signal_SIGTERM SIGTERM
 
-## Reset terminal colors
-reset_color() {
-	tput sgr0   # reset attributes
-	tput op     # reset color
-    return
-}
-
-## Check for previous installation
+## Uninstall termux-style (handles complete or partial installations)
 uninstall_tstyle () {
-	banner
-	if [[ (-L $PREFIX/bin/termux-style) && (-d $PREFIX/share/termux-style) ]]; then
-		{ echo; echo "    ${BLUE}[${RED}*${BLUE}] ${ORANGE}Uninstalling termux-style..."; echo; }
-		{ echo "    ${BLUE}[${RED}*${BLUE}] ${RED}Removing files from $PREFIX/share dir."${BLUE}; }
-		{ rm -r $PREFIX/share/termux-style $PREFIX/bin/termux-style; }
-		# Verify files
-		if [[ (! -L $PREFIX/bin/termux-style) && (! -d $PREFIX/share/termux-style) ]]; then
-			{ echo; echo "    ${BLUE}[${RED}*${BLUE}] ${GREEN}Uninstalled Successfully."; echo; }
-			{ reset_color; exit 0; }
-		else
-			{ echo "    ${BLUE}[${RED}!${BLUE}] ${RED}Error Occured."; echo; reset_color; exit 1; }
-		fi
-	else
-		{ echo; echo "    ${BLUE}[${RED}!${BLUE}] ${MAGENTA}termux-style ${GREEN}is not installed."; echo; }
-		{ reset_color; exit 0; }
-	fi
+    banner
+    if [[ -L "$BIN_LINK" || -e "$BIN_LINK" || -d "$SHARE_DIR" ]]; then
+        printf '\n    %s[%s*%s] %sUninstalling termux-style...%s\n\n' "$BLUE" "$RED" "$BLUE" "$ORANGE" "$RESET"
+        printf '    %s[%s*%s] %sRemoving files from %s...%s\n' "$BLUE" "$RED" "$BLUE" "$RED" "$SHARE_DIR" "$RESET"
+        rm -rf -- "$SHARE_DIR" "$BIN_LINK"
+        if [[ ! -L "$BIN_LINK" && ! -e "$BIN_LINK" && ! -d "$SHARE_DIR" ]]; then
+            printf '\n    %s[%s*%s] %sUninstalled successfully.%s\n\n' "$BLUE" "$RED" "$BLUE" "$GREEN" "$RESET"
+            exit 0
+        else
+            printf '\n    %s[%s!%s] %sError occurred while uninstalling.%s\n\n' "$BLUE" "$RED" "$BLUE" "$RED" "$RESET" >&2
+            exit 1
+        fi
+    else
+        printf '\n    %s[%s!%s] %stermux-style %sis not installed.%s\n\n' "$BLUE" "$RED" "$BLUE" "$MAGENTA" "$GREEN" "$RESET"
+        exit 0
+    fi
 }
 
 uninstall_tstyle
